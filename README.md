@@ -2,6 +2,8 @@
 
 帶著 5,000 元走進街角的貓貓彩券行，挑票、刮開，再拿去櫃台請店員麻糬對獎。
 
+**[線上玩](https://cynthialiii.github.io/cat-scratch/)**（電腦和手機都可以）
+
 第一人稱的網頁小遊戲，使用 Three.js、TypeScript 和 Vite，純前端、不需要伺服器。模型、材質、票面和音效全部由程式產生，沒有外部素材檔。
 
 ![彩券行店內，店員麻糬站在櫃台後面](docs/shop.jpg)
@@ -50,7 +52,7 @@ npm run dev
 | `npm run build` | 檢查型別並輸出到 `dist/` |
 | `npm run preview` | 預覽建置結果 |
 
-`dist/` 是靜態網頁，可以放到任何靜態網站空間。
+`dist/` 是靜態網頁，可以放到任何靜態網站空間。推送到 `main` 時，GitHub Actions 會先跑測試，通過後自動更新線上版。
 
 ## 怎麼玩
 

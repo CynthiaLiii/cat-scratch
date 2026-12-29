@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>貓貓刮刮樂</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="view" aria-label="貓貓刮刮樂遊戲畫面"></canvas>
+  <div id="hud" hidden>
+    <div id="wallet"><span id="money"></span><span id="delta" aria-hidden="true"></span></div>
+    <button id="openAchv" class="achvbtn">成就 <kbd>C</kbd><span id="badge" hidden></span></button>
+    <div id="goal" role="status"></div>
+    <div id="keys">WASD 移動　E／左鍵 互動　Q 放回票　C 成就　Tab 選單</div>
+    <div id="cross"></div>
+    <div id="prompt"></div>
+  </div>
+  <div id="speech" role="status" hidden></div>
+  <div id="checkbar" hidden>
+    <div id="checkTitle"></div>
+    <div id="checkResult" role="status"></div>
+    <div class="fine">E 或點擊：下一步　Esc：全部兌完</div>
+  </div>
+  <div id="scratchbar" hidden>
+    <div id="result" role="status"></div>
+    <div class="row">
+      <button id="revealAll">全部刮開</button>
+      <button id="next" class="primary">刮下一張</button>
+      <button id="discard">丟進垃圾桶（Q）</button>
+      <button id="leave">離開座位（Esc）</button>
+    </div>
+  </div>
+  <div id="toasts" role="status"></div>
+  <div id="title" class="overlay">
+    <div class="card hero">
+      <h1>貓貓刮刮樂</h1>
+      <p>帶著 5,000 元，走進街角的貓貓彩券行。</p>
+      <button id="start" class="primary">進店逛逛</button>
+      <p class="fine">建議使用電腦的鍵盤與滑鼠。遊戲金額都是虛擬的，不能儲值或兌換。</p>
+    </div>
+  </div>
+  <div id="menu" class="overlay" hidden>
+    <div class="card">
+      <div class="head"><h2>選單</h2><div class="row"><button id="menuAchv">成就</button><button id="resume" class="primary">回到店裡</button></div></div>
+      <div class="cols">
+        <section>
+          <h3>設定</h3>
+          <label>機率
+            <select id="odds"></select>
+          </label>
+          <p class="fine" id="oddsNote"></p>
+          <label>音量 <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
+          <label>滑鼠靈敏度 <input id="sens" type="range" min="0.3" max="2.5" step="0.1" /></label>
+          <button id="reset" class="danger">重新開始遊戲</button>
+        </section>
+        <section><h3>紀錄</h3><dl id="stats"></dl></section>
+        <section><h3>刮刮樂圖鑑</h3><ul id="album"></ul></section>
+      </div>
+    </div>
+  </div>
+  <div id="achvPanel" class="overlay" hidden>
+    <div class="card wide">
+      <div class="head">
+        <div><h2>成就</h2><p id="achvSummary" class="fine"></p></div>
+        <div class="row"><button id="claimAll" class="primary"></button><button id="closeAchv">關閉（Esc）</button></div>
+      </div>
+      <div id="achv"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

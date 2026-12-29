@@ -1,0 +1,233 @@
+/** 遊戲狀態與規則：買票、刮票、兌獎、打工、成就、存檔。 */
+import { createTicket, MIN_PRICE, type OddsMode, PRICES, type Ticket, topPrize } from './economy.ts';
+
+export const START_MONEY = 5_000;
+export const SLOTS_PER_RACK = 12;
+export const SHELF_SLOTS = SLOTS_PER_RACK * PRICES.length;
+/** 架位編號對應的面額：每 12 格一個架子 */
+export const slotPrice = (slot: number) => PRICES[Math.floor(slot / SLOTS_PER_RACK)]!;
+export const HAND_LIMIT = 5;
+export const CANS_PER_SHIFT = 6;
+export const CAN_REWARD = 25;
+const SAVE_KEY = 'cat-scratch-save';
+
+export interface Stats {
+  spent: number; won: number; best: number; bought: number; scratched: number; winners: number; recycled: number;
+  /** 各面額的刮開張數與單張最大獎 */
+  byPrice: Record<number, { scratched: number; best: number }>;
+  jackpots: number;
+  /** 單張獎金是票價的最高倍數 */
+  bestRatio: number;
+  winStreak: number; bestWinStreak: number; loseStreak: number; bestLoseStreak: number;
+  nightScratched: number; maxMoney: number; rewards: number;
+  trashed: number; returned: number; greeted: number; chatted: number; petted: number;
+}
+
+export interface SaveData {
+  version: 4;
+  money: number;
+  nextSerial: number;
+  /** null 代表被拿走、尚未補貨 */
+  shelf: (Ticket | null)[];
+  /** 拿在手上、還沒付錢；slot 記住原本的架位 */
+  unpaid: { slot: number; ticket: Ticket }[];
+  toScratch: Ticket[];
+  /** 刮完且中獎、等待兌獎 */
+  toRedeem: Ticket[];
+  /** 刮完沒中、還拿在手上 */
+  losers: Ticket[];
+  cansInBag: number;
+  /** 本輪打工還在地上的罐子編號 */
+  cansOnFloor: number[];
+  /** 已達成、已領獎的成就編號 */
+  achievements: string[];
+  claimed: string[];
+  stats: Stats;
+  settings: { odds: OddsMode; volume: number; sensitivity: number; night: boolean };
+}
+
+const newStats = (): Stats => ({
+  spent: 0, won: 0, best: 0, bought: 0, scratched: 0, winners: 0, recycled: 0, byPrice: {}, jackpots: 0,
+  bestRatio: 0, winStreak: 0, bestWinStreak: 0, loseStreak: 0, bestLoseStreak: 0, nightScratched: 0, maxMoney: START_MONEY, rewards: 0,
+  trashed: 0, returned: 0, greeted: 0, chatted: 0, petted: 0,
+});
+
+export function newSave(odds: OddsMode = 'fun'): SaveData {
+  const s: SaveData = {
+    version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
+    unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], achievements: [], claimed: [],
+    stats: newStats(),
+    settings: { odds, volume: 0.6, sensitivity: 1, night: false },
+  };
+  restock(s);
+  return s;
+}
+
+/** 補滿空架位；拿在手上未付款的票，架位會保留 */
+export function restock(s: SaveData) {
+  const reserved = new Set(s.unpaid.map((u) => u.slot));
+  for (let i = 0; i < SHELF_SLOTS; i++)
+    if (!s.shelf[i] && !reserved.has(i)) s.shelf[i] = createTicket(s.nextSerial++, slotPrice(i), s.settings.odds);
+}
+
+export function setOdds(s: SaveData, odds: OddsMode) {
+  if (s.settings.odds === odds) return;
+  s.settings.odds = odds;
+  // 架上未賣出的票全部換成新機率；已付款的票不變
+  returnAll(s);
+  s.shelf.fill(null);
+  restock(s);
+}
+
+export type Outcome = { ok: true } | { ok: false; why: string };
+const no = (why: string): Outcome => ({ ok: false, why });
+
+export const unpaidTotal = (s: SaveData) => s.unpaid.reduce((a, u) => a + u.ticket.price, 0);
+
+export function takeFromShelf(s: SaveData, slot: number): Outcome {
+  const t = s.shelf[slot];
+  if (!t) return no('這格是空的');
+  if (s.unpaid.length >= HAND_LIMIT) return no(`一次最多拿 ${HAND_LIMIT} 張，先去櫃台結帳吧`);
+  if (s.money < unpaidTotal(s) + t.price) return no('錢不夠再拿一張了');
+  s.shelf[slot] = null;
+  s.unpaid.push({ slot, ticket: t });
+  return { ok: true };
+}
+
+export function returnToShelf(s: SaveData, slot: number): boolean {
+  const i = s.unpaid.findIndex((u) => u.slot === slot);
+  if (i < 0) return false;
+  s.shelf[slot] = s.unpaid.splice(i, 1)[0]!.ticket;
+  return true;
+}
+export function returnAll(s: SaveData) {
+  for (const u of s.unpaid) s.shelf[u.slot] = u.ticket;
+  s.unpaid = [];
+}
+
+/** 結帳，回傳付了多少錢 */
+export function pay(s: SaveData): number {
+  const total = unpaidTotal(s);
+  if (!total || s.money < total) return 0;
+  s.money -= total;
+  s.stats.spent += total;
+  s.stats.bought += s.unpaid.length;
+  s.toScratch.push(...s.unpaid.map((u) => u.ticket));
+  s.unpaid = [];
+  restock(s);
+  return total;
+}
+
+/** 刮完目前這張（toScratch 的第一張） */
+export function finishScratch(s: SaveData): Ticket | null {
+  const t = s.toScratch.shift();
+  if (!t) return null;
+  s.stats.scratched++;
+  const album = (s.stats.byPrice[t.price] ??= { scratched: 0, best: 0 });
+  album.scratched++;
+  const st = s.stats;
+  if (s.settings.night) st.nightScratched++;
+  if (t.prize > 0) {
+    st.loseStreak = 0; st.bestWinStreak = Math.max(st.bestWinStreak, ++st.winStreak);
+    s.toRedeem.push(t);
+  } else {
+    st.winStreak = 0; st.bestLoseStreak = Math.max(st.bestLoseStreak, ++st.loseStreak);
+    s.losers.push(t);
+  }
+  return t;
+}
+
+/** 兌換一張中獎的票（不指定就是最前面那張），回傳金額。中獎紀錄到這時才更新，不會提前爆雷。 */
+export function redeem(s: SaveData, only?: Ticket): number {
+  const i = only ? s.toRedeem.findIndex((t) => t.serial === only.serial) : 0;
+  const t = i < 0 ? undefined : s.toRedeem.splice(i, 1)[0];
+  if (!t) return 0;
+  const st = s.stats, album = (st.byPrice[t.price] ??= { scratched: 0, best: 0 });
+  s.money += t.prize;
+  st.won += t.prize;
+  st.winners++;
+  st.best = Math.max(st.best, t.prize); album.best = Math.max(album.best, t.prize);
+  st.bestRatio = Math.max(st.bestRatio, t.prize / t.price);
+  if (t.prize >= topPrize(t.price)) st.jackpots++;
+  return t.prize;
+}
+
+/** 處理手上沒中的票：丟垃圾桶或還給店員，回傳張數 */
+export function dropLosers(s: SaveData, where: 'trashed' | 'returned', only?: Ticket): number {
+  const gone = only ? s.losers.filter((t) => t.serial === only.serial) : s.losers;
+  s.stats[where] += gone.length;
+  s.losers = only ? s.losers.filter((t) => t.serial !== only.serial) : [];
+  return gone.length;
+}
+
+/** 買不起票，手上也沒有能刮或能兌的票 */
+export const isBroke = (s: SaveData) =>
+  s.money < MIN_PRICE && !s.toScratch.length && !s.toRedeem.length;
+
+export const isWorking = (s: SaveData) => s.cansOnFloor.length > 0 || s.cansInBag > 0;
+
+export function startShift(s: SaveData): boolean {
+  if (!isBroke(s) || isWorking(s)) return false;
+  s.cansOnFloor = Array.from({ length: CANS_PER_SHIFT }, (_, i) => i);
+  return true;
+}
+export function pickCan(s: SaveData, id: number): boolean {
+  const i = s.cansOnFloor.indexOf(id);
+  if (i < 0) return false;
+  s.cansOnFloor.splice(i, 1);
+  s.cansInBag++;
+  return true;
+}
+export function recycle(s: SaveData): number {
+  const n = s.cansInBag;
+  s.cansInBag = 0;
+  s.stats.recycled += n;
+  s.money += n * CAN_REWARD;
+  return n * CAN_REWARD;
+}
+
+
+export function objective(s: SaveData): string {
+  if (s.cansInBag && !s.cansOnFloor.length) return '把罐子拿到門邊的回收桶換錢';
+  if (s.cansOnFloor.length && s.money < MIN_PRICE) return `打工中：撿起地上的空罐（剩 ${s.cansOnFloor.length} 個）`;
+  if (s.unpaid.length) return `到櫃台結帳（${s.unpaid.length} 張）`;
+  if (s.toScratch.length) return '到窗邊的桌子坐下來刮';
+  if (s.toRedeem.length) return '好像中了！拿去請麻糬對獎';
+  if (s.losers.length) return '沒中的票可以丟桌邊的垃圾桶，或還給麻糬';
+  return '到兩側的架上挑一張刮刮樂';
+}
+
+/** 讀取舊版存檔：第一版只有 100 元票；第二版沒有退票與成就獎勵；第三版在刮完時就計入中獎紀錄 */
+export function upgrade(d: any): SaveData | null {
+  if (d?.version === 1) {
+    const convert = ({ rounds, ...t }: any): Ticket => ({ ...t, games: rounds.map((r: any) => ({ kind: 'beat', ...r })) });
+    d.shelf = d.shelf.map((t: any) => t && convert(t));
+    d.unpaid = d.unpaid.map((u: any) => ({ ...u, ticket: convert(u.ticket) }));
+    d.toScratch = d.toScratch.map(convert); d.toRedeem = d.toRedeem.map(convert);
+    d.stats.byPrice = d.stats.scratched ? { 100: { scratched: d.stats.scratched, best: d.stats.best } } : {};
+    d.stats.jackpots = d.stats.best >= topPrize(100) ? 1 : 0;
+    d.shelf.length = SHELF_SLOTS; d.shelf = Array.from(d.shelf, (t) => t ?? null);
+    d.version = 2;
+  }
+  if (d?.version === 2) {
+    d.losers = []; d.claimed = [];
+    d.stats = { ...newStats(), ...d.stats, maxMoney: Math.max(START_MONEY, d.money) };
+    d.version = 3;
+  }
+  if (d?.version === 3) {
+    // 中獎紀錄改成對獎時才算：還沒對的票先扣回來，避免重複計算
+    d.stats.winners -= d.toRedeem.length;
+    d.stats.jackpots -= d.toRedeem.filter((t: Ticket) => t.prize >= topPrize(t.price)).length;
+    d.version = 4;
+  }
+  return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
+}
+
+export function load(): SaveData | null {
+  try {
+    return upgrade(JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'));
+  } catch { return null; }
+}
+export function persist(s: SaveData) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* 無痕模式等情況：不存檔也能玩 */ }
+}

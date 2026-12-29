@@ -20,6 +20,8 @@ export class Sound {
     const g = (this.scratchGain = c.createGain()); g.gain.value = 0;
     s.connect(f).connect(g).connect(this.out); s.start();
   }
+  /** 手機切到別的 App 再回來時，聲音會被系統暫停 */
+  wake() { if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume(); }
   setVolume(v: number) { this.level = v; if (this.out) this.out.gain.value = v; }
 
   /** 刮擦聲，speed 為 0～1 */

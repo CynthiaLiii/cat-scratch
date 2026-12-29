@@ -11,6 +11,8 @@ export class Player {
   sensitivity = 1;
   /** 無法鎖定滑鼠時為 true */
   dragLook = false;
+  /** 觸控搖桿：x 右、y 下，長度最多 1 */
+  readonly stick = new THREE.Vector2();
   private keys = new Set<string>();
   private vel = new THREE.Vector2();
   private walked = 0;
@@ -31,8 +33,8 @@ export class Player {
 
   update(dt: number, blocks: Block[]) {
     const has = (...c: string[]) => c.some((k) => this.keys.has(k)) ? 1 : 0;
-    const f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown'), r = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft');
-    const n = Math.hypot(f, r) || 1, s = (SPEED * (has('ShiftLeft', 'ShiftRight') ? 1.6 : 1)) / n;
+    const f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - this.stick.y, r = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + this.stick.x;
+    const n = Math.max(1, Math.hypot(f, r)), s = (SPEED * (has('ShiftLeft', 'ShiftRight') ? 1.6 : 1)) / n;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const k = Math.min(1, dt * 12);
     this.vel.x += ((-sin * f + cos * r) * s - this.vel.x) * k;

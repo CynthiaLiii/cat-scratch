@@ -94,11 +94,14 @@ export class ScratchView {
   takeSheet() { this.sheet.visible = false; return this.group.localToWorld(new THREE.Vector3(0, 0.03, 0)); }
   stop() { this.group.visible = false; this.ticket = null; this.down = false; this.sound.scratch(0); }
 
-  /** 依畫面比例算出能容納整張票的鏡頭位置（世界座標） */
-  cameraPose(aspect: number) {
+  /** 手指離開後把貓掌收到旁邊，才看得到剛刮開的地方 */
+  rest() { this.target.set(W / 2 + 0.05, 0, H / 2 + 0.03); }
+
+  /** 依畫面比例算出能容納整張票的鏡頭位置（世界座標）；shift 讓票往左移，右邊留給按鈕 */
+  cameraPose(aspect: number, shift = 0) {
     const tan = Math.tan(THREE.MathUtils.degToRad(this.fov / 2));
-    const d = Math.max((H / 2) / tan, (W / 2) / (tan * aspect)) * 1.32;
-    const look = new THREE.Vector3(0, 0, 0.012);
+    const d = Math.max(((H / 2) / tan) * 1.32, ((W / 2) / (tan * aspect)) * (aspect < 1 ? 1.09 : 1.32));
+    const look = new THREE.Vector3(shift, 0, 0.012);
     const pos = look.clone().add(new THREE.Vector3(0, Math.sin(1.3), Math.cos(1.3)).multiplyScalar(d));
     this.group.updateWorldMatrix(true, false);
     return { pos: this.group.localToWorld(pos), look: this.group.localToWorld(look) };

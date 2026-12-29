@@ -8,6 +8,7 @@ import { PrizeCheck } from './prizeCheck.ts';
 import { ScratchView } from './scratch.ts';
 import * as S from './state.ts';
 import { openTicketTexture, ticketPreview, TICKET_ASPECT } from './ticketArt.ts';
+import { TouchWalk } from './touch.ts';
 import { World, type Interactable } from './world.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -18,7 +19,6 @@ let save = S.load() ?? S.newSave();
 S.restock(save);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -104,8 +104,10 @@ function updateSpeech() {
   const p = speaker?.at?.clone().project(camera);
   el.hidden = !p || p.z > 1 || Math.abs(p.x) > 1.3 || (mode !== 'walk' && mode !== 'check');
   if (el.hidden || !p) return;
-  const x = Math.min(innerWidth - el.offsetWidth - 12, Math.max(12, (p.x + 1) / 2 * innerWidth));
-  const y = Math.min(innerHeight - el.offsetHeight - 12, Math.max(76, (1 - p.y) / 2 * innerHeight - el.offsetHeight));
+  const want = (p.x + 1) / 2 * innerWidth, x = Math.min(innerWidth - el.offsetWidth - 12, Math.max(12, want));
+  // 畫面太窄、被擠回來時往上移，不要蓋住說話的貓
+  const lift = want - x > 20 ? 60 : 0;
+  const y = Math.min(innerHeight - el.offsetHeight - 12, Math.max(76, (1 - p.y) / 2 * innerHeight - el.offsetHeight - lift));
   el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 
@@ -135,6 +137,7 @@ function sync() {
   heldTickets.forEach((m, i) => { m.rotation.z = 0.02 + spread * ((hand.length - 1) * 0.6 - i); });
   for (const [serial, tex] of openMaps) if (!hand.some((t) => t.serial === serial)) { tex.dispose(); openMaps.delete(serial); }
   held.userData.any = hand.length > 0;
+  $('putBack').hidden = !save.unpaid.length;
   $('goal').textContent = S.objective(save);
   for (const a of unlock(save)) toast(`成就達成：${a.name}（可領 ${money(a.reward)}）`, true);
   const n = claimable(save).length;
@@ -219,7 +222,8 @@ function setMode(m: Mode) {
   $('scratchbar').hidden = m !== 'scratch';
   $('checkbar').hidden = m !== 'check';
   $('achvPanel').hidden = m !== 'achv';
-  $('openAchv').hidden = m === 'check';
+  $('hudBtns').hidden = m === 'check';
+  if (m !== 'walk') touch.reset();
   if (m === 'scratch' || m === 'check') view = m;
   document.body.classList.toggle('focus-mode', m === 'scratch' || m === 'check');
   canvas.classList.toggle('scratching', m === 'scratch');
@@ -231,6 +235,7 @@ function setMode(m: Mode) {
 }
 
 function lockMouse() {
+  if (touching) { player.dragLook = true; return; }
   if (mode !== 'walk' || document.pointerLockElement) return;
   player.dragLook = false;
   try { void Promise.resolve(canvas.requestPointerLock()).catch(lockFailed); } catch { lockFailed(); }
@@ -313,7 +318,7 @@ function useCounter() {
     prize.start(save.toRedeem);
   } else if (save.unpaid.length) {
     const cost = S.pay(save);
-    if (!cost) { sound.deny(); say('clerk', '錢不夠喵，按 Q 可以把票放回架上。'); return; }
+    if (!cost) { sound.deny(); say('clerk', touching ? '錢不夠喵，點左上的「放回票」可以把票放回架上。' : '錢不夠喵，按 Q 可以把票放回架上。'); return; }
     flash(-cost); sound.register(); say('clerk', '謝謝惠顧！到窗邊的桌子慢慢刮喵。');
   } else if (save.losers.length) {
     S.dropLosers(save, 'returned');
@@ -380,22 +385,25 @@ ray.far = REACH;
 function setHover(t: Interactable | null) {
   hovered = t;
   const text = t?.label() ?? '';
-  const p = $('prompt'), next = text && `[E] ${text}`;
+  const p = $('prompt'), next = text && (touching ? text : `[E] ${text}`);
   if (p.textContent !== next) p.textContent = next;
   $('cross').classList.toggle('on', !!text);
 }
-function updateHover() {
-  ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+/** 找出螢幕上某一點對著的東西 */
+function pick3d(at: THREE.Vector2, far: number) {
+  ray.far = far;
+  ray.setFromCamera(at, camera);
   for (const h of ray.intersectObjects(world.scene.children, true)) {
     let vis = true, inHand = false;
     for (let o: THREE.Object3D | null = h.object; o; o = o.parent) { vis &&= o.visible; inHand ||= o === camera || o === scratch.group; }
     if (!vis || inHand) continue;
     const t = owner.get(h.object);
-    setHover(t && t.label() ? t : null);
-    return;
+    return t && t.label() ? { thing: t, distance: h.distance } : null;
   }
-  setHover(null);
+  return null;
 }
+const CENTER = new THREE.Vector2();
+const updateHover = () => setHover(pick3d(CENTER, REACH)?.thing ?? null);
 function interact() {
   if (mode !== 'walk' || !hovered) return;
   hovered.action();
@@ -406,6 +414,11 @@ function interact() {
 function sit() {
   scratch.start(save.toScratch[0]!);
   setMode('scratch');
+  scratchFinger = -1;
+  if (touching) {
+    scratch.rest();
+    if (!hintedTurn && innerWidth < innerHeight) { hintedTurn = true; toast('手機橫過來，票會更大更好刮'); }
+  }
   $('result').textContent = ''; $('result').className = '';
   updateScratchButtons();
 }
@@ -446,24 +459,72 @@ function leaveDesk(viaEsc = false) {
   sync();
 }
 
-const ndc = (e: PointerEvent) => new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
+// ---------- 觸控 ----------
+/** 目前用手指操作；接滑鼠的平板或觸控筆電會自動切換 */
+let touching = false;
+const touch = new TouchWalk($('stick'), {
+  move: (x, y) => player.stick.set(x, y),
+  look: (dx, dy) => player.look(dx * 2.6, dy * 2.6),
+  tap: (x, y) => {
+    // 手指沒有滑鼠準：沒點中時，往四周一點點的地方再找
+    let hit = pick3d(toNdc(x, y), 9);
+    for (let i = 0; !hit && i < 8; i++) hit = pick3d(toNdc(x + Math.cos(i * Math.PI / 4) * 18, y + Math.sin(i * Math.PI / 4) * 18), 9);
+    if (!hit) return;
+    if (hit.distance > REACH) { toast('再走近一點'); return; }
+    hit.thing.action();
+    sync();
+  },
+});
+function setTouching(on: boolean) {
+  touching = on;
+  document.body.classList.toggle('touch', on);
+  if (on && document.pointerLockElement) document.exitPointerLock();
+  // 手機螢幕像素很密，稍微降低解析度換取流暢
+  renderer.setPixelRatio(Math.min(devicePixelRatio, on ? 1.5 : 2));
+  resize();
+}
+addEventListener('pointerdown', (e) => {
+  sound.wake();
+  if ((e.pointerType === 'touch') !== touching) setTouching(e.pointerType === 'touch');
+}, true);
+/** 正在刮票的手指；其他手指不影響 */
+let scratchFinger = -1;
+let hintedTurn = false;
+
+const toNdc = (x: number, y: number) => new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
+const ndc = (e: PointerEvent) => toNdc(e.clientX, e.clientY);
 let dragging = false, dragDist = 0;
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
-  if (mode === 'scratch') { canvas.setPointerCapture(e.pointerId); scratch.pointer('down', ndc(e), camera); return; }
+  if (mode === 'scratch') {
+    if (touching && scratchFinger >= 0) return;
+    scratchFinger = e.pointerId;
+    canvas.setPointerCapture(e.pointerId); scratch.pointer('down', ndc(e), camera);
+    return;
+  }
   if (mode === 'check') { prize.advance(); return; }
   if (mode !== 'walk') return;
+  if (touching) { touch.down(e); return; }
   if (document.pointerLockElement) interact();
   else { dragging = true; dragDist = 0; }
 });
 addEventListener('pointermove', (e) => {
+  if (mode === 'scratch' && touching && e.pointerId !== scratchFinger) return;
   if (mode === 'scratch') { for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) scratch.pointer('move', ndc(c), camera); return; }
   if (mode !== 'walk') return;
+  if (touching) { touch.move(e); return; }
   if (document.pointerLockElement) player.look(e.movementX, e.movementY);
   else if (dragging) { dragDist += Math.hypot(e.movementX, e.movementY); player.look(-e.movementX * 1.6, -e.movementY * 1.6); }
 });
-const release = () => {
-  if (mode === 'scratch') scratch.pointer('up', new THREE.Vector2(), camera);
+function liftScratch(e: PointerEvent) {
+  if (touching && e.pointerId !== scratchFinger) return;
+  scratchFinger = -1;
+  scratch.pointer('up', new THREE.Vector2(), camera);
+  if (touching) scratch.rest();
+}
+const release = (e: PointerEvent) => {
+  liftScratch(e);
+  if (touching) { touch.up(e); return; }
   if (dragging && dragDist < 5) {
     interact();
     lockMouse();
@@ -471,7 +532,7 @@ const release = () => {
   dragging = false;
 };
 addEventListener('pointerup', release);
-addEventListener('pointercancel', () => { dragging = false; scratch.pointer('up', new THREE.Vector2(), camera); });
+addEventListener('pointercancel', (e) => { dragging = false; liftScratch(e); touch.up(e, true); });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) { player.dragLook = false; lockWorked = locked = true; return; }
   // 瀏覽器拒絕鎖定時也會送出這個事件；沒有真的鎖定過，就不是玩家按 Esc
@@ -501,13 +562,21 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyE') prize.advance();
   } else if (mode === 'walk') {
     if (e.code === 'KeyE') interact();
-    if (e.code === 'KeyQ' && save.unpaid.length) { S.returnAll(save); sound.paper(); toast('票都放回架上了'); sync(); }
+    if (e.code === 'KeyQ') putBack();
   } else if (mode === 'scratch' && e.code === 'KeyQ') discard();
   else if (mode === 'scratch' && e.code === 'KeyE' && scratch.finished) {
     if (save.toScratch.length) sit(); else leaveDesk();
   }
 });
 
+function putBack() {
+  if (!save.unpaid.length) return;
+  S.returnAll(save); sound.paper(); toast('票都放回架上了'); sync();
+}
+$('prompt').onclick = interact;
+$('putBack').onclick = () => { if (mode === 'walk') putBack(); };
+$('openMenu').onclick = () => { if (mode === 'walk') setMode('menu'); };
+$('checkAll').onclick = finishCheck;
 $('start').onclick = () => enterWalk();
 $('resume').onclick = () => enterWalk();
 $('openAchv').onclick = $('menuAchv').onclick = openAchievements;
@@ -537,6 +606,8 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
 }
 addEventListener('resize', resize);
+/** 直拿時加大垂直視角，左右才不會太窄 */
+const walkFov = () => THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(25)) / camera.aspect)), 68, 88);
 
 const walkQ = new THREE.Quaternion(), deskQ = new THREE.Quaternion(), helper = new THREE.PerspectiveCamera();
 const timer = new THREE.Timer();
@@ -554,20 +625,22 @@ function frame(now?: number) {
   walkQ.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
   camera.position.copy(player.pos);
   camera.quaternion.copy(walkQ);
-  let fov = 68;
+  const wide = walkFov();
+  let fov = wide;
   if (k > 0) {
-    const pose = view === 'check' ? prize.cameraPose() : scratch.cameraPose(camera.aspect);
+    const pose = view === 'check' ? prize.cameraPose() : scratch.cameraPose(camera.aspect, touching && innerHeight <= 480 ? 0.055 : 0);
     helper.up.set(0, 1, 0); helper.position.copy(pose.pos); helper.lookAt(pose.look);
     deskQ.copy(helper.quaternion);
     camera.position.lerp(pose.pos, k); camera.quaternion.slerp(deskQ, k);
-    fov = THREE.MathUtils.lerp(68, view === 'check' ? prize.fov : scratch.fov, k);
+    fov = THREE.MathUtils.lerp(wide, view === 'check' ? prize.fov : scratch.fov, k);
   }
   camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 
   held.visible = !!held.userData.any && blend < 0.15 && mode !== 'title';
   // 視窗較窄時往中間靠，手才不會跑出畫面
-  held.position.x = Math.min(0.17, 0.36 * Math.tan(THREE.MathUtils.degToRad(34)) * camera.aspect * 0.55);
-  held.position.y = -0.155 + Math.sin(clock * 1.8) * 0.002;
+  const half = 0.36 * Math.tan(THREE.MathUtils.degToRad(wide / 2));
+  held.position.x = Math.min(0.17, half * camera.aspect * 0.55);
+  held.position.y = -0.638 * half + Math.sin(clock * 1.8) * 0.002;
   world.slots.forEach((m, i) => {
     const on = hovered?.object === m ? 0.07 : 0;
     const home = m.userData.home as THREE.Vector3;
@@ -589,7 +662,7 @@ function frame(now?: number) {
   renderer.render(world.scene, camera);
 }
 
-resize();
+setTouching(matchMedia('(pointer: coarse)').matches);
 sound.setVolume(save.settings.volume);
 player.sensitivity = save.settings.sensitivity;
 sync();

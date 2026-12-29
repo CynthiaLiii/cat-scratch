@@ -52,7 +52,7 @@ npm run dev
 | `npm run build` | 檢查型別並輸出到 `dist/` |
 | `npm run preview` | 預覽建置結果 |
 
-`dist/` 是靜態網頁，可以放到任何靜態網站空間。推送到 `main` 時，GitHub Actions 會先跑測試，通過後自動更新線上版。
+`dist/` 是靜態網頁，可以放到任何靜態網站空間。推送到 `main` 時，Cloudflare 會自動建置並更新線上版。
 
 ## 怎麼玩
 

@@ -194,7 +194,7 @@ export function objective(s: SaveData): string {
   if (s.toScratch.length) return '到窗邊的桌子坐下來刮';
   if (s.toRedeem.length) return '好像中了！拿去請麻糬對獎';
   if (s.losers.length) return '沒中的票可以丟桌邊的垃圾桶，或還給麻糬';
-  return '到兩側的架上挑一張刮刮樂';
+  return '到兩側的架上挑刮刮樂';
 }
 
 /** 讀取舊版存檔：第一版只有 100 元票；第二版沒有退票與成就獎勵；第三版在刮完時就計入中獎紀錄 */

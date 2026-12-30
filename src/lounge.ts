@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TABLES, type Card, type Round } from './blackjack.ts';
 import { drawCatFace, SittingCat } from './cat.ts';
+import { GUESTS } from './guests.ts';
 import { tintSprites } from './crayon.ts';
 import { money } from './economy.ts';
 import * as T from './textures.ts';
@@ -165,6 +166,9 @@ export class Lounge {
   readonly tables: Table[];
   readonly exit = new THREE.Group();
   readonly track = new THREE.Group();
+  /** 坐在兩邊沙發上的客人 */
+  readonly nian = new SittingCat(GUESTS.nian.coat);
+  readonly chestnut = new SittingCat(GUESTS.chestnut.coat);
   /** 目前坐在哪一桌 */
   seat = 0;
   private bulbs: THREE.MeshBasicMaterial[] = [];
@@ -239,6 +243,8 @@ export class Lounge {
       const red = std(d < 0 ? '#a8433f' : '#3d6f74');
       this.box(1.9, 0.42, 0.75, red, 0, 0.25, 0, sofa, 0.1); this.box(1.9, 0.6, 0.22, red, 0, 0.68, -0.3, sofa, 0.1);
       for (const x of [-0.92, 0.92]) this.box(0.22, 0.62, 0.78, red, x, 0.34, 0, sofa, 0.09);
+      const seat = new THREE.Group(); seat.position.set(d * 0.35, 0.455, 0.1); sofa.add(seat);
+      const cat = d < 0 ? this.nian : this.chestnut; cat.root.scale.setScalar(0.84); seat.add(cat.root);
       this.blocks.push(d < 0 ? { x0: -X, x1: -X + 1.0, z0: 2.05, z1: 4.15 } : { x0: X - 1.0, x1: X, z0: 2.05, z1: 4.15 });
       const px = d * (X - 0.5), pz = -Z + 0.55;
       this.cyl(0.24, 0.18, 0.4, std('#c9693f'), px, 0.2, pz);
@@ -275,6 +281,7 @@ export class Lounge {
     this.time += dt;
     tintSprites(new THREE.Color('#f6dfc4'));
     for (const t of this.tables) t.update(dt, eye);
+    this.nian.update(dt, eye); this.chestnut.update(dt, eye);
     const on = Math.floor(this.time * 1.6) % 2;
     this.bulbs.forEach((m, i) => m.color.set(i === on ? '#ffe08a' : '#a8662a'));
   }

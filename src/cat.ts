@@ -7,7 +7,7 @@ import { pawPath } from './textures.ts';
 type Ctx = CanvasRenderingContext2D;
 export type Coat = 'siamese' | 'tabby' | 'black';
 /** 立體貓咪的花色 */
-export type Fur = 'siamese' | 'tabby' | 'black' | 'puff' | 'choco' | 'calico' | 'tuxedo' | 'gray';
+export type Fur = 'siamese' | 'tabby' | 'black' | 'puff' | 'choco' | 'calico' | 'tuxedo' | 'gray' | 'mochi' | 'silver' | 'chestnut';
 
 const LOOK = {
   siamese: { fur: '#f6ead9', dark: '#54403a', edge: '#e6d3bf', ring: '#fff6e6', pupil: '#2c211f' },
@@ -100,9 +100,13 @@ const headGeometry = lazy(() => {
 const torso: Sdf = (x, y, z) => limb([0, 0.98, 0], [0, 1.95, 0], 1.08, 0.6)(x, y, z * 1.1) * 0.92;
 /** 切平底部，坐得穩 */
 const seated = (f: Sdf): Sdf => (x, y, z) => Math.max(f(x, y, z), -y);
-const sitBody = lazy(() => sculpt(seated(blend(0.22, torso,
-  limb([-0.32, 1.35, 0.55], [-0.34, 0.18, 0.92], 0.26, 0.22), limb([0.32, 1.35, 0.55], [0.34, 0.18, 0.92], 0.26, 0.22),
-  ellipsoid([-0.82, 0.42, 0.3], [0.45, 0.5, 0.68]), ellipsoid([0.82, 0.42, 0.3], [0.45, 0.5, 0.68]))), [-1.5, -0.12, -1.3], [1.5, 2.75, 1.4], 0.06));
+/** 坐姿：圓屁股、圓胸口，前腳分開站直，後腳掌從兩側露出來 */
+const sitBody = lazy(() => sculpt(seated(blend(0.15,
+  blend(0.4, ellipsoid([0, 0.72, -0.14], [0.98, 0.84, 0.88]), ellipsoid([0, 1.28, 0.1], [0.7, 0.72, 0.62])),
+  ...[-1, 1].flatMap((d) => [
+    limb([d * 0.31, 1.05, 0.46], [d * 0.33, 0.2, 0.74], 0.24, 0.19), ellipsoid([d * 0.34, 0.15, 0.86], [0.25, 0.17, 0.29]),
+    ellipsoid([d * 0.7, 0.5, 0.1], [0.42, 0.52, 0.62]), ellipsoid([d * 0.82, 0.14, 0.62], [0.24, 0.16, 0.36]),
+  ]))), [-1.3, -0.12, -1.2], [1.3, 2.15, 1.35], 0.05));
 const clerkBody = lazy(() => sculpt(seated(torso), [-1.3, -0.12, -1.2], [1.3, 2.75, 1.2], 0.07));
 /** 領巾：貼著身體外側的一圈布，前面垂下三角形 */
 const scarf = lazy(() => sculpt((x, y, z) => {
@@ -111,6 +115,8 @@ const scarf = lazy(() => sculpt((x, y, z) => {
 }, [-0.95, 1, -0.95], [0.95, 2.5, 1.2], 0.04));
 const armGeometry = lazy(() => sculpt(limb([0, 0, 0], [0, -1.3, 0], 0.24, 0.22), [-0.4, -1.7, -0.4], [0.4, 0.4, 0.4], 0.05));
 const tailGeometry = lazy(() => sculpt(rope([[0, 0, 0], [0.75, 0.05, -0.1], [1.2, 0.55, -0.1], [1.15, 1.2, -0.05], [0.8, 1.4, 0], [0.62, 1.12, 0]], 0.19), [-0.4, -0.4, -0.5], [1.7, 1.9, 0.4], 0.05));
+/** 坐著時尾巴貼著地面，繞到身體旁邊 */
+const wrapTail = lazy(() => sculpt(rope([[0, 0, 0], [0.55, -0.02, 0.08], [0.82, 0, 0.5], [0.78, 0.1, 0.95], [0.66, 0.36, 1.2]], 0.17), [-0.4, -0.4, -0.4], [1.3, 0.8, 1.6], 0.05));
 const loafGeometry = lazy(() => sculpt(seated(blend(0.3, ellipsoid([0, 0.62, 0], [1.75, 0.95, 1]), ellipsoid([0.95, 0.75, 0.25], [0.75, 0.7, 0.75]),
   rope([[-1.5, 0.2, 0.3], [-1.2, 0.18, 0.95], [-0.3, 0.17, 1.12], [0.35, 0.17, 1.1]], 0.17))), [-2, -0.12, -1.3], [2, 1.9, 1.5], 0.07));
 
@@ -154,15 +160,19 @@ export class SittingCat {
   /** 低頭看櫃台上的東西 */
   reading = false;
   private static readonly U = 0.29;
+  /** 脖子的高度 */
+  private neck: number;
 
   constructor(coat: Fur, opt: { clerk?: boolean; scarf?: string } = {}) {
     const U = SittingCat.U;
+    this.neck = opt.clerk ? 2.12 : 1.74;
     this.body.add(crayonMesh(opt.clerk ? clerkBody() : sitBody(), { coat, part: 'body', scale: U }));
     // 轉動軸在脖子，頭才會自然地歪
     this.head = new Head(coat, U, 0.75);
-    this.head.group.position.set(0, 2.12 * U, 0.06 * U);
-    this.tail = crayonMesh(tailGeometry(), { coat, part: 'tail', scale: U });
-    this.tail.position.set(0.55 * U, 0.24 * U, -0.72 * U);
+    this.head.group.position.set(0, this.neck * U, 0.06 * U);
+    this.tail = crayonMesh(opt.clerk ? tailGeometry() : wrapTail(), { coat, part: 'tail', scale: U });
+    this.tail.position.set(0.5 * U, 0.2 * U, -0.62 * U);
+    if (opt.clerk) this.tail.position.set(0.55 * U, 0.24 * U, -0.72 * U);
     if (opt.clerk) {
       this.body.add(crayonMesh(scarf(), { coat: 'plain', color: opt.scarf ?? '#2f8175', scale: U, fuzz: 0.004 }));
       const bell = crayonMesh(new THREE.SphereGeometry(0.17, 20, 14), { coat: 'plain', color: '#efb947', scale: U, fuzz: 0.003 });
@@ -225,12 +235,14 @@ export class SittingCat {
     const hop = act?.hop ?? 0, breathe = Math.sin(t * 1.9) * 0.012;
     this.body.position.y = hop * 0.12;
     this.body.scale.set(1 - breathe * 0.6, 1 + breathe, 1 - breathe * 0.6);
-    h.position.y = 2.12 * U * this.body.scale.y + hop * 0.14;
+    h.position.y = this.neck * U * this.body.scale.y + hop * 0.14;
     h.rotation.z = Math.sin(t * 0.8) * 0.05 + (act?.tilt ?? 0);
     h.rotation.x += ((this.reading ? 0.42 : 0) + Math.sin(t * 0.53) * 0.03 - h.rotation.x) * ease(7);
-    this.tail.rotation.z = Math.sin(t * (on ? 9 : 1.5)) * 0.14;
-    this.tail.rotation.y = Math.sin(t * (on ? 7 : 1.1) + 1) * 0.2;
-    this.tail.position.y = 0.24 * U + this.body.position.y;
+    // 貼地的尾巴只左右輕掃，才不會穿進椅墊
+    const sway = this.arms.length ? 1 : 0.4;
+    this.tail.rotation.z = Math.sin(t * (on ? 9 : 1.5)) * 0.14 * (this.arms.length ? 1 : 0);
+    this.tail.rotation.y = Math.sin(t * (on ? 7 : 1.1) + 1) * 0.2 * sway;
+    this.tail.position.y = (this.arms.length ? 0.24 : 0.2) * U + this.body.position.y;
 
     const wander = Math.sin(t * 0.37) > 0.86 ? 0.045 : 0;
     this.look += (THREE.MathUtils.clamp((yaw - h.rotation.y) * 0.1, -0.05, 0.05) + wander - this.look) * ease(8);

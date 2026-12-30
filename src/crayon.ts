@@ -28,8 +28,8 @@ export function crayonize(c: Ctx, w: number, h: number, scale = 1, grain = 0.09)
   return out;
 }
 
-/** puff：泡芙；choco：黑巧；calico、tuxedo、gray 是娛樂室的荷官；shiba 之後是賽狗場的小狗 */
-export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3, puff: 4, choco: 5, calico: 6, tuxedo: 7, gray: 8, shiba: 9, beagle: 10, cloud: 11, ink: 12, spot: 13, peanut: 14 } as const;
+/** puff：泡芙；choco：黑巧；calico、tuxedo、gray 是娛樂室的荷官；mochi、silver、chestnut 是客人；shiba 之後是賽狗場的小狗 */
+export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3, puff: 4, choco: 5, calico: 6, tuxedo: 7, gray: 8, mochi: 9, silver: 10, chestnut: 11, shiba: 12, beagle: 13, cloud: 14, ink: 15, spot: 16, peanut: 17 } as const;
 export const PART = { head: 0, body: 1, tail: 2, arm: 3, paw: 4, other: 5 } as const;
 
 /** 所有角色共用的色調（白天／夜晚），直接是螢幕顯示的顏色 */
@@ -173,6 +173,29 @@ vec3 coat(vec3 q) {
     }
     return uPart == ${PART.body} ? mix(SLATE, MIST, (1. - smoothstep(.34, .5, ax)) * smoothstep(.2, .45, q.z)) : SLATE;
   }
+  // 坐著的客人：四隻腳掌
+  float sock = uPart == ${PART.body} ? smoothstep(.34, .24, q.y) * smoothstep(.45, .6, q.z) : 0.;
+  if (uCoat == ${COAT.mochi}) {
+    vec3 c = SNOW;
+    if (head) {
+      c = mix(c, vec3(.8, .74, .7), smoothstep(.02, .08, q.x - .3 + q.y * .1) * smoothstep(.16, .24, q.y));
+      c = mix(c, BLUSH, .7 * (1. - smoothstep(.09, .18, length(vec2(ax - .66, (q.y + .42) * 1.3)))) * front);
+      c = mix(c, vec3(.98, .78, .74), inEar(q, 0.));
+      return mix(c, vec3(.88, .5, .47), (1. - step(.06, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    return uPart == ${PART.tail} ? mix(c, vec3(.8, .74, .7), smoothstep(.8, .95, q.z)) : c;
+  }
+  if (uCoat == ${COAT.chestnut}) {
+    vec3 fur = vec3(.56, .31, .19), pale = vec3(.93, .78, .6);
+    if (head) {
+      vec3 c = mix(fur, pale, (1. - smoothstep(.75, 1., length(vec2(q.x / .46, (q.y + .62) / .34)))) * front);
+      c = mix(c, fur * .7, smoothstep(.6, .85, q.y));
+      c = mix(c, EAR, inEar(q, 0.));
+      return mix(c, BARK * .7, (1. - step(.06, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    if (uPart == ${PART.body}) return mix(fur, pale, max(sock, (1. - smoothstep(.8, 1., length(vec2(q.x / .5, (q.y - 1.4) / .62)))) * smoothstep(.3, .5, q.z)));
+    return mix(fur, pale, smoothstep(.95, 1.1, q.z));
+  }
   if (uCoat == ${COAT.siamese}) {
     if (uPart == ${PART.head}) {
       vec3 c = mix(CREAM, COCOA, (1. - smoothstep(.32, .86, length(vec2(q.x * .95, (q.y + .24) * 1.15)))) * front);
@@ -183,24 +206,28 @@ vec3 coat(vec3 q) {
     if (uPart == ${PART.arm}) return mix(CREAM, COCOA, smoothstep(-.15, -.75, q.y));
     return COCOA;
   }
+  // 虎斑：小虎是橘色，年糕是銀灰色
+  bool silver = uCoat == ${COAT.silver};
+  vec3 BASE = silver ? MIST : BROWN, LINE = silver ? vec3(.33, .36, .43) : BARK, PALE = silver ? SNOW : SAND;
   if (uPart == ${PART.head}) {
-    vec3 c = BROWN; float dark = 0.;
+    vec3 c = BASE; float dark = 0.;
     float top = smoothstep(.16, .2, q.y - ax * .25);
     dark = max(dark, max(band(q.x, 0., .062), band(ax, .24, .058)) * top);
     float side = smoothstep(.5, .95, ax + max(0., -q.z) * .9);
     dark = max(dark, max(band(q.y, -.02, .1 * side), band(q.y, -.36, .1 * side)));
-    c = mix(c, SAND, (1. - smoothstep(.7, 1., length(vec2(q.x / .46, (q.y + .82) / .34)))) * front);
-    c = mix(c, BARK, max(dark, smoothstep(.78, .92, q.y)));
+    c = mix(c, PALE, (1. - smoothstep(.7, 1., length(vec2(q.x / .46, (q.y + .82) / .34)))) * front);
+    c = mix(c, LINE, max(dark, smoothstep(.78, .92, q.y)));
     c = mix(c, EAR, inEar(q, 0.));
-    return mix(c, BARK, (1. - step(.065, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    return mix(c, LINE, (1. - step(.065, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
   }
   if (uPart == ${PART.body}) {
-    float belly = (1. - smoothstep(.42, .56, ax)) * smoothstep(.1, .4, q.z);
+    // 胸口和腳掌是淺色，前腳和身體一樣有條紋
+    float belly = max(sock, (1. - smoothstep(.8, 1., length(vec2(q.x / .5, (q.y - 1.4) / .62)))) * smoothstep(.3, .5, q.z));
     float w = .2 * smoothstep(.38, .95, ax + max(0., -q.z + .1));
-    vec3 c = mix(BROWN, BARK, 1. - smoothstep(w * .85, w + .001, abs(fract(q.y * 2.5 - ax * .22) - .5)));
-    return mix(c, SAND, belly);
+    vec3 c = mix(BASE, LINE, 1. - smoothstep(w * .85, w + .001, abs(fract(q.y * 2.5 - ax * .22) - .5)));
+    return mix(c, PALE, belly);
   }
-  return mix(BROWN, BARK, step(.56, fract(length(q) * 1.9)));
+  return mix(BASE, LINE, step(.56, fract(length(q) * 1.9)));
 }
 void main() {
   // 取樣位置隨機抖動：色塊邊界就會有蠟筆毛邊

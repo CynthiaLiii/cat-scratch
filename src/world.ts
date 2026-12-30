@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { LoafCat, SittingCat } from './cat.ts';
+import { GUESTS } from './guests.ts';
 import { tintSprites } from './crayon.ts';
 import * as T from './textures.ts';
 import { ticketPreview, TICKET_ASPECT } from './ticketArt.ts';
@@ -29,6 +30,9 @@ export class World {
   readonly blocks: Block[] = [];
   readonly clerk = new SittingCat('puff', { clerk: true });
   readonly visitor = new SittingCat('tabby');
+  /** 坐在店裡的客人 */
+  readonly mochi = new SittingCat(GUESTS.mochi.coat);
+  readonly latte = new SittingCat(GUESTS.latte.coat);
   readonly loaf = new LoafCat();
   readonly slots: THREE.Mesh[] = [];
   readonly cans: THREE.Group[] = [];
@@ -334,10 +338,20 @@ export class World {
     this.blocks.push({ x0: 3.9, x1: 4.6, z0: 2.05, z1: 2.55 });
     // 虎斑貓客人坐在門邊的木箱上
     this.box(0.62, 0.36, 0.5, std('#c79257', this.wood), 0.1, 0.18, 3.55);
-    this.visitor.root.scale.setScalar(0.76);
+    this.visitor.root.scale.setScalar(0.84);
     const seat = this.add(new THREE.Group()); seat.add(this.visitor.root);
-    seat.position.set(0.1, 0.36, 3.5); seat.rotation.y = Math.PI;
+    seat.position.set(0.1, 0.36, 3.57); seat.rotation.y = Math.PI;
     this.blocks.push({ x0: -0.25, x1: 0.45, z0: 3.25, z1: 4 });
+    // 麻糬坐在櫃台旁的軟墊凳，拿鐵坐在回收桶旁的木箱
+    const guest = (cat: SittingCat, x: number, y: number, z: number, ry: number) => {
+      const s = this.add(new THREE.Group()); s.position.set(x, y, z); s.rotation.y = ry;
+      cat.root.scale.setScalar(0.84); s.add(cat.root);
+      this.blocks.push({ x0: x - 0.32, x1: x + 0.32, z0: z - 0.32, z1: z + 0.32 });
+    };
+    this.cyl(0.27, 0.3, 0.36, this.m.dark, -2.95, 0.18, -3.5, undefined, 28); this.cyl(0.33, 0.33, 0.1, std('#c4583f'), -2.95, 0.4, -3.5, undefined, 28);
+    guest(this.mochi, -2.95, 0.45, -3.5, 0.35);
+    this.box(0.62, 0.36, 0.6, std('#c79257', this.wood), 4.0, 0.18, 3.4).rotation.y = -2.4;
+    guest(this.latte, 4.0, 0.36, 3.4, -2.4);
     this.box(0.6, 0.42, 0.5, std('#c79257', this.wood), 3.95, 0.21, -3.65);
     this.box(0.42, 0.3, 0.4, std('#d9a769', this.wood), 3.9, 0.57, -3.68).rotation.y = 0.3;
   }
@@ -399,7 +413,7 @@ export class World {
   goldenTime(seconds: number) { this.gold = seconds; }
 
   update(dt: number, night: boolean, player: THREE.Vector3) {
-    this.clerk.update(dt, player); this.visitor.update(dt, player); this.loaf.update(dt);
+    this.clerk.update(dt, player); this.visitor.update(dt, player); this.mochi.update(dt, player); this.latte.update(dt, player); this.loaf.update(dt);
     for (const b of this.balls) {
       b.t += dt / 0.6;
       const k = Math.min(1, Math.max(0, b.t));

@@ -4,6 +4,8 @@ import { ACHIEVEMENTS, claim, claimable, isClaimed, isUnlocked, progress, unlock
 import { Sound } from './audio.ts';
 import { makePaw } from './cat.ts';
 import { MIN_PRICE, money, PRICES, PRODUCTS, returnRate, winLevel, winRate, type OddsMode, type Ticket } from './economy.ts';
+import type { SittingCat } from './cat.ts';
+import { GUESTS, type GuestId } from './guests.ts';
 import { canDouble, handValue, TABLES, type Round } from './blackjack.ts';
 import { Lounge, LOUNGE } from './lounge.ts';
 import { Marks, type Mark } from './marks.ts';
@@ -109,8 +111,8 @@ function flash(amount: number) {
 /** 角色頭上的對話框 */
 /** at 為 null 時是從遠處傳來的聲音，固定在畫面右上 */
 let speaker: { at: THREE.Vector3 | null; until: number } | null = null;
-function say(who: 'clerk' | 'visitor' | 'loaf' | 'far', text: string, seconds = 3.6) {
-  const at = who === 'far' ? null : who === 'loaf' ? new THREE.Vector3(-0.5, 1.3, -2) : who === 'clerk' ? new THREE.Vector3(0.3, 1.72, -2.7) : world.visitor.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.24, 0.8, 0));
+function say(who: 'clerk' | 'visitor' | 'loaf' | 'far' | THREE.Vector3, text: string, seconds = 3.6) {
+  const at = who instanceof THREE.Vector3 ? who : who === 'far' ? null : who === 'loaf' ? new THREE.Vector3(-0.5, 1.3, -2) : who === 'clerk' ? new THREE.Vector3(0.3, 1.72, -2.7) : world.visitor.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.24, 0.8, 0));
   speaker = { at, until: clock + seconds };
   $('speech').textContent = text;
 }
@@ -352,11 +354,25 @@ const things: Interactable[] = [
   },
   { object: world.loaf.root, label: () => '摸摸黑巧', action: () => { world.loaf.pet(); sound.meow(true); if (S.petLoaf(save)) say('loaf', save.secret.open ? '呼嚕……今天手氣不錯……' : '呼嚕……21 點……再一張……', 4.5); } },
   { object: world.visitor.root, label: () => '跟小虎聊聊', action: () => { world.visitor.cheer(0.9); sound.meow(); const slip = S.chatTiger(save) && !save.secret.open; say('visitor', slip ? '我昨天在門後輸了……啊，沒事！' : pick(['我都憑直覺挑。', '泡芙今天心情很好。', '昨天有貓中了 500 元！', '沒中的票記得丟垃圾桶。', '有聽到牆後的歡呼聲嗎？']), slip ? 5 : undefined); } },
+  guestThing(world.mochi, 'mochi'), guestThing(world.latte, 'latte'),
   { object: world.secretDoor, label: () => save.secret.open ? '進娛樂室' : '看看這扇門', action: useDoor },
   { object: world.clock, label: () => save.settings.night ? '調成白天' : '調成夜晚', action: () => { save.settings.night = !save.settings.night; sound.reveal(); } },
   ...world.cans.map((object, i): Interactable => ({ object, label: () => '撿起空罐', action: () => { if (S.pickCan(save, i)) sound.can(); } })),
 ];
 const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)]!;
+/** 跟客人聊天，不會連續說同一句 */
+const lastLine = new Map<GuestId, string>();
+function guestThing(cat: SittingCat, id: GuestId): Interactable {
+  const g = GUESTS[id];
+  return {
+    object: cat.root, label: () => `跟${g.name}聊聊`,
+    action: () => {
+      const line = pick(g.lines.filter((l) => l !== lastLine.get(id)));
+      lastLine.set(id, line); cat.cheer(0.9); sound.meow();
+      say(cat.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.86, 0)), line);
+    },
+  };
+}
 const owner = new Map<THREE.Object3D, Interactable>();
 for (const t of things) t.object.traverse((o) => owner.set(o, t));
 // 刮票用的物件掛在桌子底下，不該擋住視線
@@ -464,11 +480,13 @@ function buildLounge() {
       label: () => save.round?.table === i ? '繼續這一把' : `玩 21 點（${money(TABLES[i]!.bets[0])} 起）`,
       action: () => sitTable(i),
     })),
+    guestThing(l.nian, 'nian'), guestThing(l.chestnut, 'chestnut'),
   ];
   for (const t of list) t.object.traverse((o) => owner.set(o, t));
   loungeMarks = [
     { at: v3(0.5, 1.1, 4.8), tap: () => travel('shop'), text: () => '回店裡' },
     { at: v3(0, 1.3, -4.7), tap: enterTrack, text: () => '看賽狗' },
+    ...[l.nian, l.chestnut].map((c): Mark => ({ at: c.root.getWorldPosition(v3(0, 0, 0)).add(v3(-Math.sign(c.root.getWorldPosition(v3(0, 0, 0)).x) * 0.3, 0.35, 0)), tap: () => act(c.root), text: () => '聊天' })),
     ...l.tables.map((t, i): Mark => ({ at: v3(t.group.position.x + 0.42, 1.0, 1.0), tap: () => sitTable(i), text: () => save.round?.table === i ? '繼續' : '21 點' })),
   ];
 }
@@ -908,6 +926,8 @@ const shopMarks: Mark[] = [
   { at: v3(-0.36, 1.5, -2.6), left: true, tap: useCounter, text: () => save.toRedeem.length ? '對獎' : save.unpaid.length ? '結帳' : save.losers.length ? '退票' : '聊天' },
   { at: spot(world.loaf.root, -0.28, 0.2, 0.1), left: true, tap: () => act(world.loaf.root), text: () => '摸摸' },
   { at: spot(world.visitor.root, 0.4, 0.5, -0.15), left: true, tap: () => act(world.visitor.root), text: () => '聊天' },
+  { at: spot(world.mochi.root, 0.32, 0.35, 0.15), tap: () => act(world.mochi.root), text: () => '聊天' },
+  { at: spot(world.latte.root, -0.3, 0.35, -0.1), tap: () => act(world.latte.root), text: () => '聊天' },
   { at: v3(2.72, 1.25, -3.75), tap: useDoor, text: () => save.secret.open ? '進去' : '看看' },
   { at: spot(world.desk, 0, 0.95, 0), tap: () => act(world.desk), text: () => save.toScratch.length ? '刮票' : null },
   { at: spot(world.bin, 0, 1.0, 0), tap: () => act(world.bin), text: () => save.cansInBag ? '回收' : '看看' },

@@ -10,6 +10,8 @@ export const SHELF_SLOTS = SLOTS_PER_RACK * PRICES.length;
 export const slotPrice = (slot: number) => PRICES[Math.floor(slot / SLOTS_PER_RACK)]!;
 export const HAND_LIMIT = 5;
 export const CANS_PER_SHIFT = 6;
+/** 平常店裡最多同時有幾個空罐 */
+export const IDLE_CANS = 2;
 export const CAN_REWARD = 25;
 /** 身上有這麼多錢，泡芙會主動邀你到門後 */
 export const VIP_MONEY = 20_000;
@@ -45,8 +47,10 @@ export interface SaveData {
   /** 刮完沒中、還拿在手上 */
   losers: Ticket[];
   cansInBag: number;
-  /** 本輪打工還在地上的罐子編號 */
+  /** 還在地上的罐子編號 */
   cansOnFloor: number[];
+  /** 錢花光了，正在打工撿罐子 */
+  shift: boolean;
   /** 店員旁邊那扇門：open 是可以進去；asked 是問過泡芙幾次；另外兩個是聽過的線索 */
   secret: { open: boolean; asked: number; loaf: boolean; tiger: boolean };
   /** 還沒玩完的一把 21 點，注金已經付了 */
@@ -73,12 +77,14 @@ const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: fals
 export function newSave(odds: OddsMode = 'fun'): SaveData {
   const s: SaveData = {
     version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
-    unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], achievements: [], claimed: [],
+    unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], shift: false, achievements: [], claimed: [],
     secret: newSecret(), round: null, race: R.newRace(1),
     stats: newStats(),
     settings: { odds, volume: 0.6, sensitivity: 1, night: false, walk: 1 },
   };
   restock(s);
+  // 開店時地上就有 1～2 個空罐
+  for (let n = 1 + Math.floor(Math.random() * IDLE_CANS); n > 0; n--) dropCan(s);
   return s;
 }
 
@@ -186,8 +192,18 @@ export const isBroke = (s: SaveData) =>
 export const isWorking = (s: SaveData) => s.cansOnFloor.length > 0 || s.cansInBag > 0;
 
 export function startShift(s: SaveData): boolean {
-  if (!isBroke(s) || isWorking(s)) return false;
+  if (!isBroke(s)) { s.shift = false; return false; }
+  if (s.shift && isWorking(s)) return false;
+  s.shift = true;
   s.cansOnFloor = Array.from({ length: CANS_PER_SHIFT }, (_, i) => i);
+  return true;
+}
+/** 平常偶爾多一個空罐；ok 可以排除不適合的位置（例如玩家正看著的地方） */
+export function dropCan(s: SaveData, ok: (id: number) => boolean = () => true): boolean {
+  if (s.shift || s.cansOnFloor.length >= IDLE_CANS) return false;
+  const free = Array.from({ length: CANS_PER_SHIFT }, (_, i) => i).filter((i) => !s.cansOnFloor.includes(i) && ok(i));
+  if (!free.length) return false;
+  s.cansOnFloor.push(free[Math.floor(Math.random() * free.length)]!);
   return true;
 }
 export function pickCan(s: SaveData, id: number): boolean {
@@ -277,8 +293,8 @@ export function finishRace(s: SaveData) {
 export function objective(s: SaveData): string {
   if (s.round) return '21 點還沒玩完';
   if (s.race.ticket) return '賽狗還沒看完';
-  if (s.cansInBag && !s.cansOnFloor.length) return '罐子拿去門邊回收';
-  if (s.cansOnFloor.length && s.money < MIN_PRICE) return `撿空罐（剩 ${s.cansOnFloor.length} 個）`;
+  if (s.shift && s.cansInBag && !s.cansOnFloor.length) return '罐子拿去門邊回收';
+  if (s.shift && s.cansOnFloor.length) return `撿空罐（剩 ${s.cansOnFloor.length} 個）`;
   if (s.unpaid.length) return `去櫃台結帳（${s.unpaid.length} 張）`;
   if (s.toScratch.length) return '去窗邊刮票';
   if (s.toRedeem.length) return '找泡芙對獎';
@@ -311,7 +327,7 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
-  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; d.race ??= R.newRace(1); }
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; d.race ??= R.newRace(1); d.shift ??= isBroke(d) && isWorking(d); }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

@@ -140,6 +140,19 @@ function openMap(t: Ticket) {
   return m;
 }
 
+/** 隔一陣子地上會多一個空罐，只放在玩家沒看著的地方 */
+let canIn = 30;
+function litterCans(dt: number) {
+  if ((canIn -= dt) > 0) return;
+  const dropped = S.dropCan(save, (i) => {
+    if (place !== 'shop') return true;
+    const p = world.cans[i]!.getWorldPosition(new THREE.Vector3()).project(camera);
+    return p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1;
+  });
+  canIn = dropped || save.cansOnFloor.length >= S.IDLE_CANS ? 60 + Math.random() * 60 : 3;
+  if (dropped) sync();
+}
+
 /** 狀態改變後呼叫：同步 3D 物件、介面與存檔 */
 function sync() {
   if (S.startShift(save)) {
@@ -324,7 +337,7 @@ const things: Interactable[] = [
   {
     object: world.bin,
     label: () => save.cansInBag ? `回收 +${money(save.cansInBag * S.CAN_REWARD)}` : '回收桶',
-    action: () => { const n = S.recycle(save); if (n) { sound.can(); sound.coin(0.1); flash(n); } },
+    action: () => { const n = S.recycle(save); if (n) { sound.can(); sound.coin(0.1); flash(n); } else toast('撿到空罐，可以拿來這裡換錢'); },
   },
   {
     object: world.trash,
@@ -896,7 +909,7 @@ const shopMarks: Mark[] = [
   { at: spot(world.visitor.root, 0.4, 0.5, -0.15), left: true, tap: () => act(world.visitor.root), text: () => '聊天' },
   { at: v3(2.72, 1.25, -3.75), tap: useDoor, text: () => save.secret.open ? '進去' : '看看' },
   { at: spot(world.desk, 0, 0.95, 0), tap: () => act(world.desk), text: () => save.toScratch.length ? '刮票' : null },
-  { at: spot(world.bin, 0, 1.0, 0), tap: () => act(world.bin), text: () => save.cansInBag ? '回收' : null },
+  { at: spot(world.bin, 0, 1.0, 0), tap: () => act(world.bin), text: () => save.cansInBag ? '回收' : '看看' },
   { at: spot(world.trash, 0, 0.75, 0), tap: () => act(world.trash), text: () => save.losers.length ? '丟票' : null },
   { at: spot(world.clock, -0.3, -0.25, -0.05), tap: () => act(world.clock), text: () => save.settings.night ? '白天' : '夜晚' },
   ...world.cans.map((c, i): Mark => ({ at: spot(c, 0, 0.2, 0), tap: () => act(c), text: () => save.cansOnFloor.includes(i) ? '撿' : null })),
@@ -1166,6 +1179,7 @@ function frame(now?: number) {
   if (mode === 'walk' && place !== 'track') {
     if (place === 'lounge') player.update(dt, lounge!.blocks, LOUNGE); else player.update(dt, world.blocks);
     maybeInvite();
+    if (!quick) litterCans(dt);
   }
   if (mode === 'title') player.yaw = Math.sin(clock * 0.25) * 0.25;
   blend = THREE.MathUtils.clamp(blend + (mode === 'scratch' || mode === 'check' || mode === 'table' || quick || (mode === 'achv' && achvBack === 'scratch') ? dt : -dt) * 1.7, 0, 1);

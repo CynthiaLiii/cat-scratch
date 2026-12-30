@@ -41,6 +41,36 @@ test('破產才能打工，一輪收入足夠再買一張', () => {
   assert.equal(S.recycle(s), 150);
   assert.ok(S.takeFromShelf(s, 0).ok);
 });
+test('平常地上有 1～2 個空罐，破產時補滿 6 個', () => {
+  for (let i = 0; i < 50; i++) {
+    const n = S.newSave().cansOnFloor;
+    assert.ok(n.length >= 1 && n.length <= S.IDLE_CANS && new Set(n).size === n.length);
+  }
+  const s = S.newSave();
+  while (S.dropCan(s));
+  assert.equal(s.cansOnFloor.length, S.IDLE_CANS);
+  assert.equal(S.objective(s), '去兩側架上挑票', '平常的罐子不會蓋掉目標');
+  S.pickCan(s, s.cansOnFloor[0]!);
+  assert.equal(S.dropCan(s, () => false), false);
+  assert.ok(S.dropCan(s));
+  assert.equal(S.recycle(s), S.CAN_REWARD);
+  s.money = 0;
+  assert.ok(S.startShift(s), '地上已經有罐子，破產時還是要補滿');
+  assert.equal(s.cansOnFloor.length, S.CANS_PER_SHIFT);
+  assert.equal(S.dropCan(s), false);
+  S.pickCan(s, 0);
+  assert.equal(S.startShift(s), false, '打工途中不會一直補');
+  s.money = 500;
+  S.startShift(s);
+  assert.equal(s.shift, false);
+});
+test('舊存檔打工到一半可以接著撿', () => {
+  const { shift: _, ...old } = S.newSave() as any;
+  old.money = 0; old.cansOnFloor = [2, 4]; old.cansInBag = 4;
+  const s = S.upgrade(old)!;
+  assert.equal(s.shift, true);
+  assert.equal(S.startShift(s), false);
+});
 test('還有票沒刮或沒兌時不算破產', () => {
   const s = S.newSave();
   s.money = 0;

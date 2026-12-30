@@ -51,7 +51,10 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'hands20', group: '門後的世界', name: '牌桌常客', desc: '玩 20 把 21 點', goal: 20, reward: 500, value: (s) => s.stats.hands },
   { id: 'hands3', group: '門後的世界', name: '氣勢如虹', desc: '21 點連贏 3 把', goal: 3, reward: 800, value: (s) => s.stats.bestHandStreak },
   { id: 'natural', group: '門後的世界', name: '天生好牌', desc: '拿到一次 Blackjack', goal: 1, reward: 500, value: (s) => s.stats.blackjacks },
-  { id: 'highroller', group: '門後的世界', name: '大手筆', desc: '一把押 1 萬元以上', goal: 10_000, reward: 1_000, cash: true, value: (s) => s.stats.maxBet },
+  { id: 'highroller', group: '門後的世界', name: '大手筆', desc: '21 點一把押 1 萬元以上', goal: 10_000, reward: 1_000, cash: true, value: (s) => s.stats.maxBet },
+  { id: 'races10', group: '門後的世界', name: '看台常客', desc: '看完 10 場賽狗', goal: 10, reward: 500, value: (s) => s.stats.races },
+  { id: 'racewin5', group: '門後的世界', name: '慧眼識狗', desc: '押中第一名 5 次', goal: 5, reward: 800, value: (s) => s.stats.raceWins },
+  { id: 'upset', group: '門後的世界', name: '冷門狗也有春天', desc: '押中一隻 8 倍以上的狗', goal: 1, reward: 1_500, value: (s) => s.stats.upsets },
 
   { id: 'greet', group: '店裡的日常', name: '泡芙的朋友', desc: '跟店員泡芙打招呼 5 次', goal: 5, reward: 100, value: (s) => s.stats.greeted },
   { id: 'chat', group: '店裡的日常', name: '街坊鄰居', desc: '跟小虎聊天 5 次', goal: 5, reward: 100, value: (s) => s.stats.chatted },

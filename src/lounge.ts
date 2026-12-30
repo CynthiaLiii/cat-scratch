@@ -1,4 +1,4 @@
-/** 門後的娛樂室：三桌 21 點，和還在準備的賽狗場。獨立的場景，第一次進門才建立。 */
+/** 門後的娛樂室：三桌 21 點，和通往賽狗場的入口。獨立的場景，第一次進門才建立。 */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TABLES, type Card, type Round } from './blackjack.ts';
@@ -201,10 +201,11 @@ export class Lounge {
       return t;
     });
 
-    // 賽狗場：拉上的布幕與準備中的牌子
+    // 賽狗場入口：布幕從中間拉開，透出光來
     const k = this.track; k.position.set(0, 0, -Z + 0.12); s.add(k);
-    const curtain = std('#ffffff', T.repeat(T.curtainTexture(), 5, 1));
-    this.box(5.7, 2.55, 0.1, beam, 0, 1.3, 0, k); this.plane(5.3, 2.3, curtain, 0, 1.2, 0.07, 0, k);
+    const curtain = std('#ffffff', T.repeat(T.curtainTexture(), 2, 1));
+    this.box(5.7, 2.55, 0.1, beam, 0, 1.3, 0, k); this.plane(1.7, 2.3, new THREE.MeshBasicMaterial({ map: T.glowTexture() }), 0, 1.2, 0.06, 0, k);
+    for (const d of [-1, 1]) this.plane(2.1, 2.3, curtain, d * 1.62, 1.2, 0.08, 0, k);
     for (const x of [-2.75, 2.75]) this.box(0.24, 2.7, 0.24, dark, x, 1.35, 0.1, k);
     this.box(6.0, 0.78, 0.18, dark, 0, 2.74, 0.12, k);
     this.plane(5.0, 0.62, std('#ffffff', T.trackSign()), 0, 2.74, 0.22, 0, k);
@@ -212,11 +213,13 @@ export class Lounge {
       const m = (this.bulbs[i % 2] ??= new THREE.MeshBasicMaterial());
       for (const y of [2.4, 3.08]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), m); b.position.set(-2.86 + i * 0.26, y, 0.22); k.add(b); }
     }
-    this.plane(1.5, 0.56, std('#ffffff', T.plateTexture('準備中', '小狗還在熱身')), 1.5, 1.5, 0.13, 0, k); this.box(1.6, 0.66, 0.04, gold, 1.5, 1.5, 0.1, k);
+    this.plane(1.5, 0.56, std('#ffffff', T.plateTexture('入場', '每場 20 秒')), 1.5, 1.5, 0.13, 0, k); this.box(1.6, 0.66, 0.04, gold, 1.5, 1.5, 0.1, k);
     for (let i = 0; i < 5; i++) {
+      // 中間留走道
+      if (i === 2) continue;
       const x = -2.4 + i * 1.2; this.cyl(0.03, 0.03, 0.85, gold, x, 0.43, 0.85, k, 12); this.cyl(0.13, 0.15, 0.04, gold, x, 0.02, 0.85, k, 20);
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10), gold); ball.position.set(x, 0.88, 0.85); k.add(ball);
-      if (i < 4) { const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, 0.8, 0.85), new THREE.Vector3(x + 0.6, 0.5, 0.85), new THREE.Vector3(x + 1.2, 0.8, 0.85)), 14, 0.022, 8), std('#b9364a')); rope.castShadow = true; k.add(rope); }
+      if (i === 0 || i === 3) { const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, 0.8, 0.85), new THREE.Vector3(x + 0.6, 0.5, 0.85), new THREE.Vector3(x + 1.2, 0.8, 0.85)), 14, 0.022, 8), std('#b9364a')); rope.castShadow = true; k.add(rope); }
     }
     this.blocks.push({ x0: -3, x1: 3, z0: -Z, z1: -Z + 1.1 });
 

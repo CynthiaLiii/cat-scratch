@@ -172,12 +172,33 @@ export const loungePoster = (kind: 'race' | 'cards') => canvasTexture(512, 700, 
   c.textAlign = 'center'; c.fillStyle = '#fff3d6';
   if (kind === 'race') {
     c.beginPath(); c.arc(w / 2, 330, 175, 0, 7); c.fill(); c.fillStyle = '#5b3020'; dogPath(c, w / 2 - 5, 345, 130);
-    c.fillStyle = '#fff3d6'; c.font = `900 72px ${FONT}`; c.fillText('衝啊小狗', w / 2, 115); c.font = `900 56px ${FONT}`; c.fillText('即將開跑', w / 2, 620);
+    c.fillStyle = '#fff3d6'; c.font = `900 72px ${FONT}`; c.fillText('衝啊小狗', w / 2, 115); c.font = `900 56px ${FONT}`; c.fillText('天天開跑', w / 2, 620);
   } else {
     for (const [s, x, r, color] of [['A', 190, -0.2, '#33241f'], ['J', 325, 0.16, '#c9402c']] as const) { c.save(); c.translate(x, 330); c.rotate(r); c.fillStyle = '#fff8e6'; c.beginPath(); c.roundRect(-95, -135, 190, 270, 20); c.fill(); c.fillStyle = color; c.font = `900 170px ${FONT}`; c.fillText(s, 0, 62); c.restore(); }
     c.fillStyle = '#fff3d6'; c.font = `900 100px ${FONT}`; c.fillText('21 點', w / 2, 125); c.font = `900 50px ${FONT}`; c.fillText('見好就收喵', w / 2, 610);
   }
 });
+// ---------- 賽狗場 ----------
+export const dirtTexture = () => canvasTexture(512, 512, (c, w, h) => {
+  c.fillStyle = '#c98552'; c.fillRect(0, 0, w, h); strokes(c, w, h, 260, ['#e0a26a', '#a9673c', '#d6935c'], 0.35);
+});
+export const grassTexture = () => canvasTexture(512, 512, (c, w, h) => {
+  c.fillStyle = '#6f9a55'; c.fillRect(0, 0, w, h); strokes(c, w, h, 260, ['#8bb468', '#557f45', '#a5bf6b'], 0.35);
+});
+export const checkerTexture = () => canvasTexture(128, 1024, (c, w) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 2; x++) { c.fillStyle = (x + y) % 2 ? '#3a2a28' : '#fff6e2'; c.fillRect(x * w / 2, y * 64, w / 2, 64); }
+});
+export const gateTexture = (text: string) => canvasTexture(1400, 160, (c, w, h) => {
+  c.fillStyle = '#23423f'; c.fillRect(0, 0, w, h); strokes(c, w, h, 60, ['#3f7a72', '#122624'], 0.3);
+  c.fillStyle = '#ffe7a8'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 120px ${FONT}`; c.fillText(text.split('').join('　'), w / 2, h / 2 + 5);
+  c.fillStyle = '#f0bd55'; for (const x of [130, 330, w - 330, w - 130]) pawPath(c, x, h / 2, 48);
+});
+/** 傍晚的天空 */
+export const duskTexture = () => canvasTexture(512, 512, (c, w, h) => {
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#3d4a7c'); g.addColorStop(0.35, '#a2688a'); g.addColorStop(0.62, '#f0a070'); g.addColorStop(1, '#ffd598');
+  c.fillStyle = g; c.fillRect(0, 0, w, h); strokes(c, w, h, 90, ['#ffe3bd', '#6a5a92'], 0.14);
+});
+
 /** 門後透出來的光 */
 export const glowTexture = () => canvasTexture(256, 512, (c, w, h) => {
   const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#a5523a'); g.addColorStop(0.55, '#f0a850'); g.addColorStop(1, '#ffe2a0');

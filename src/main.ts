@@ -8,9 +8,11 @@ import { Lounge, LOUNGE } from './lounge.ts';
 import { Player } from './player.ts';
 import { PrizeCheck } from './prizeCheck.ts';
 import * as Q from './quick.ts';
+import { DOGS, RACE_BETS, raceOdds, SHAPES } from './race.ts';
 import { ScratchView } from './scratch.ts';
 import * as S from './state.ts';
 import { openTicketTexture, ticketPreview, TICKET_ASPECT } from './ticketArt.ts';
+import { Track } from './track.ts';
 import { TouchWalk } from './touch.ts';
 import { World, type Interactable } from './world.ts';
 
@@ -36,15 +38,17 @@ const scratch = new ScratchView(world.desk, sound, onScratched);
 const prize = new PrizeCheck({ scan: onScan, count: onCount, result: onResult, done: onChecked });
 world.scene.add(prize.group);
 
-type Mode = 'title' | 'walk' | 'scratch' | 'check' | 'menu' | 'achv' | 'pick' | 'sum' | 'talk' | 'table';
+type Mode = 'title' | 'walk' | 'scratch' | 'check' | 'menu' | 'achv' | 'pick' | 'sum' | 'talk' | 'table' | 'race';
 let mode: Mode = 'title';
 /** 0 = 走動視角，1 = 特寫視角（刮票桌或對獎櫃台） */
 let blend = 0;
 let view: 'scratch' | 'check' | 'table' = 'scratch';
-/** 人在店裡，或門後的娛樂室（第一次進門才建立） */
-let place: 'shop' | 'lounge' = 'shop';
+/** 人在店裡、門後的娛樂室或賽狗場（第一次進門才建立） */
+type Place = 'shop' | 'lounge' | 'track';
+let place: Place = 'shop';
 let lounge: Lounge | null = null;
-const sceneNow = () => place === 'lounge' ? lounge!.scene : world.scene;
+let track: Track | null = null;
+const sceneNow = () => place === 'lounge' ? lounge!.scene : place === 'track' ? track!.scene : world.scene;
 /** 關閉成就面板後要回到哪裡 */
 let achvBack: 'walk' | 'menu' | 'scratch' = 'walk';
 /** 瀏覽器因 Esc 解除滑鼠鎖定的時間：同一次 Esc 不能再觸發別的動作 */
@@ -134,7 +138,7 @@ function openMap(t: Ticket) {
 /** 狀態改變後呼叫：同步 3D 物件、介面與存檔 */
 function sync() {
   if (S.startShift(save)) {
-    toast(place === 'lounge' ? '錢花光了！回店裡撿空罐換錢吧' : '錢花光了！撿地上的空罐，拿去門邊回收換錢吧');
+    toast(place !== 'shop' ? '錢花光了！回店裡撿空罐換錢吧' : '錢花光了！撿地上的空罐，拿去門邊回收換錢吧');
     sound.meow();
   }
   save.shelf.forEach((t, i) => world.setSlot(i, t?.serial ?? null));
@@ -160,7 +164,8 @@ function sync() {
 
 function goalText() {
   if (place === 'shop') return S.objective(save);
-  return save.round ? S.objective(save) : save.money < TABLES[0].bets[0] ? '錢花光了，回店裡撿空罐換錢' : '娛樂室：找一桌坐下來玩 21 點';
+  if (place === 'track') return `賽狗場：第 ${raceNo} 場`;
+  return save.round || save.race.ticket ? S.objective(save) : save.money < TABLES[0].bets[0] ? '錢花光了，回店裡撿空罐換錢' : '娛樂室：玩 21 點，或去看賽狗';
 }
 
 function renderMenu() {
@@ -170,6 +175,7 @@ function renderMenu() {
     ['單張最大獎', money(s.best)], ['刮開張數', String(s.scratched)],
     ['中獎比例', s.scratched ? `${Math.round((s.winners / s.scratched) * 100)}%` : '—'], ['回收空罐', `${s.recycled} 個`],
     ['21 點', s.hands ? `${s.hands} 把，贏 ${s.handWins} 把` : '還沒玩過'],
+    ['賽狗', s.races ? `${s.races} 場，押中 ${s.raceWins} 次` : '還沒看過'],
   ];
   $('stats').replaceChildren(...rows.flatMap(([k, v]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
@@ -248,14 +254,15 @@ function setMode(m: Mode) {
   $('hudBtns').hidden = m === 'check';
   $('talk').hidden = m !== 'talk';
   $('tablebar').hidden = m !== 'table';
-  $('goQuick').hidden = m !== 'walk' || place === 'lounge';
+  if (m !== 'race') $('racebar').hidden = $('racelive').hidden = true;
+  $('goQuick').hidden = m !== 'walk' || place !== 'shop';
   $('goShop').hidden = !quick;
-  $('openAchv').hidden = !!quick || m === 'table' || m === 'talk';
+  $('openAchv').hidden = !!quick || m === 'table' || m === 'talk' || m === 'race';
   if (m !== 'walk') touch.reset();
   if (m === 'scratch' || m === 'check') view = m;
   if (m === 'pick') view = 'scratch';
   if (m === 'table') view = 'table';
-  document.body.classList.toggle('focus-mode', m === 'scratch' || m === 'check' || m === 'talk' || m === 'table' || !!quick);
+  document.body.classList.toggle('focus-mode', m === 'scratch' || m === 'check' || m === 'talk' || m === 'table' || m === 'race' || !!quick);
   // 手機刮票時字很小，把解析度調高一點
   setSharpness();
   canvas.classList.toggle('scratching', m === 'scratch');
@@ -365,7 +372,7 @@ const DODGE = ['那、那是儲藏室喵！裡面只有紙箱，真的。', '聲
 function openTalk(text: string) {
   speaker = null;
   const options: [text: string, act: () => void, secret?: boolean][] = [['今天手氣怎麼樣？', () => openTalk(pick(LINES))]];
-  if (save.secret.open) options.push(['後面今天有什麼好玩的？', () => openTalk('三桌 21 點都開著喵。賽狗場還在準備，小狗們正在熱身！')]);
+  if (save.secret.open) options.push(['後面今天有什麼好玩的？', () => openTalk('三桌 21 點都開著喵。賽狗場也開跑了，看狀態、看賠率，押你喜歡的那隻！')]);
   else {
     if (S.knowsSecret(save)) options.unshift(['我知道後面在玩什麼。', () => { unlockDoor(); openTalk('噓——小聲點！……好吧，看你是熟客。門開了，別跟別人說喵。'); }, true]);
     options.push(['那扇門後面是什麼？', () => { const n = S.askDoor(save); sound.crowd(); sync(); openTalk(DODGE[(n - 1) % DODGE.length]!); }]);
@@ -404,16 +411,21 @@ function useDoor() {
   if (save.unpaid.length) { sound.deny(); toast('手上的票要先結帳，或放回架上喵！'); return; }
   travel('lounge');
 }
-function travel(to: 'shop' | 'lounge') {
+function travel(to: Place) {
   if (traveling) return;
   traveling = true; sound.door();
+  const from = place;
   if (to === 'lounge') world.doorOpen = 1.5;
   $('fade').classList.add('on');
   setTimeout(() => {
     if (to === 'lounge' && !lounge) buildLounge();
+    if (to === 'track' && !track) track = new Track({ go: () => { sound.whistle(); renderLive(); }, stride: () => sound.gallop(), near: () => sound.crowd(), cross: () => sound.crowd(), done: onRaceDone });
     place = to; blend = 0; speaker = null;
     sceneNow().add(camera);
-    if (to === 'lounge') { player.pos.set(0, player.pos.y, 4.1); player.yaw = 0; save.stats.visits++; sound.crowd(); }
+    camera.near = to === 'track' ? 0.1 : 0.03; camera.far = to === 'track' ? 130 : 40;
+    if (to === 'track') openRace();
+    else if (from === 'track') { player.pos.set(0, player.pos.y, -2.4); player.yaw = Math.PI; }
+    else if (to === 'lounge') { player.pos.set(0, player.pos.y, 4.1); player.yaw = 0; save.stats.visits++; sound.crowd(); }
     else { player.pos.set(2.72, player.pos.y, -2.75); player.yaw = Math.PI; world.doorOpen = 0.42; }
     player.pitch = -0.06;
     renderer.compile(sceneNow(), camera);
@@ -426,7 +438,7 @@ function buildLounge() {
   const l = (lounge = new Lounge(() => sound.paper()));
   const list: Interactable[] = [
     { object: l.exit, label: () => '回到店裡', action: () => travel('shop') },
-    { object: l.track, label: () => '賽狗場（準備中）', action: () => { sound.crowd(); toast('小狗們還在熱身，敬請期待！'); } },
+    { object: l.track, label: () => save.race.ticket ? '回賽狗場看比賽' : '進賽狗場', action: enterTrack },
     ...l.tables.map((t, i): Interactable => ({
       object: t.group,
       label: () => save.round?.table === i ? '繼續剛剛那一把' : `坐下玩 21 點（${money(TABLES[i]!.bets[0])} 起）`,
@@ -511,6 +523,113 @@ function leaveTable(viaEsc = false) {
   player.pos.x = at.x; player.pos.z = at.z + 1.75; player.yaw = 0; player.pitch = -0.12;
   lounge!.table.clear(); hand = null;
   enterWalk(viaEsc); sync();
+}
+
+// ---------- 賽狗場 ----------
+/** bet 下注中、live 比賽中、result 看結果 */
+let raceView: 'bet' | 'live' | 'result' = 'bet';
+let raceNo = 1;
+let raceDog = 0;
+let raceBet: number = RACE_BETS[0];
+function enterTrack() {
+  if (!save.race.ticket && save.money < RACE_BETS[0]) { sound.deny(); toast(`最少要押 ${money(RACE_BETS[0])}，錢不夠喵`); return; }
+  travel('track');
+}
+function openRace() {
+  setMode('race');
+  // 上次下注後沒看完：同一場從頭播
+  if (save.race.ticket) startRace(); else openBets();
+}
+function openBets() {
+  raceView = 'bet'; raceNo = save.race.no;
+  track!.reset(); track!.choose(raceDog);
+  $('goal').textContent = goalText();
+  renderRace();
+}
+const dogTag = (i: number) => {
+  const b = el('b'), n = el('i', 'num', String(i + 1));
+  n.style.background = DOGS[i]!.color;
+  b.append(n, el('span', 'nm', DOGS[i]!.name));
+  return b;
+};
+function renderRace() {
+  if (mode !== 'race') return;
+  const betting = raceView === 'bet';
+  $('racebar').hidden = raceView === 'live'; $('racelive').hidden = raceView !== 'live';
+  $('dogList').hidden = $('raceChips').hidden = !betting;
+  if (raceView === 'live') { renderLive(); return; }
+  const go = $<HTMLButtonElement>('raceGo');
+  go.disabled = save.money < RACE_BETS[0];
+  if (!betting) { $('raceGoText').textContent = '下一場'; return; }
+  $('raceResult').textContent = '';
+  const odds = raceOdds(save.race);
+  if (raceBet > save.money) raceBet = [...RACE_BETS].reverse().find((b) => b <= save.money) ?? RACE_BETS[0];
+  $('raceTitle').textContent = `挑一隻押第一名，押中拿回 ${money(Math.round(raceBet * odds[raceDog]!))}`;
+  $('dogList').replaceChildren(...DOGS.map((d, i) => {
+    const b = el('button', 'dog') as HTMLButtonElement, shape = SHAPES[save.race.shapes[i]!]!;
+    b.append(dogTag(i), el('span', '', d.kind), el('span', '', shape.name), el('span', 'odds', `${odds[i]!.toFixed(1)} 倍`));
+    b.setAttribute('aria-pressed', String(i === raceDog));
+    b.onclick = () => { raceDog = i; sound.reveal(); track!.choose(i); renderRace(); };
+    return b;
+  }));
+  $('raceChips').replaceChildren(...RACE_BETS.map((n) => {
+    const b = el('button', '', money(n)) as HTMLButtonElement;
+    b.disabled = n > save.money; b.setAttribute('aria-pressed', String(n === raceBet));
+    b.onclick = () => { raceBet = n; sound.coin(); renderRace(); };
+    return b;
+  }));
+  $('raceGoText').textContent = '下注開跑';
+}
+let liveKey = '';
+/** 比賽中的名次；有變才重畫 */
+function renderLive() {
+  const t = save.race.ticket;
+  if (raceView !== 'live' || !t || !track) return;
+  const ready = track.phase === 'ready', order = ready ? DOGS.map((_, i) => i) : track.ranking(), key = order.join();
+  if (key !== liveKey) {
+    liveKey = key;
+    $('rank').replaceChildren(...order.map((i) => { const li = el('li', i === t.dog ? 'own' : ''); li.append(dogTag(i)); return li; }));
+  }
+  const note = `你押 ${t.dog + 1} 號 ${DOGS[t.dog]!.name}　${ready ? '預備……' : track.left ? `剩 ${track.left} 公尺` : '衝線！'}`;
+  if ($('raceNote').textContent !== note) $('raceNote').textContent = note;
+}
+function startRace() {
+  raceView = 'live'; raceNo = save.race.no; liveKey = '';
+  track!.start(save.race.ticket!);
+  raceDog = save.race.ticket!.dog;
+  $('raceFast').setAttribute('aria-pressed', 'false');
+  $('goal').textContent = goalText();
+  renderRace();
+}
+function goRace() {
+  if (mode !== 'race' || traveling || raceView === 'live') return;
+  if (raceView === 'result') { if (save.money >= RACE_BETS[0]) openBets(); return; }
+  if (!S.betRace(save, raceDog, raceBet)) { sound.deny(); toast('錢不夠喵'); return; }
+  sound.coin(); flash(-raceBet);
+  S.persist(save);
+  startRace();
+}
+function fastRace() {
+  if (raceView !== 'live' || !track) return;
+  track.rate = track.rate > 1 ? 1 : 3;
+  $('raceFast').setAttribute('aria-pressed', String(track.rate > 1));
+}
+function onRaceDone() {
+  const r = S.finishRace(save);
+  if (!r) return;
+  raceView = 'result';
+  const win = r.payout > 0, first = r.order[0]!;
+  $('raceTitle').textContent = `前三名：${r.order.slice(0, 3).map((i) => `${i + 1} 號${DOGS[i]!.name}`).join('、')}`;
+  $('raceResult').textContent = win ? `${DOGS[first]!.name}贏了！${r.odds.toFixed(1)} 倍，拿回 ${money(r.payout)}` : `你押的${DOGS[r.dog]!.name}跑第 ${r.order.indexOf(r.dog) + 1} 名 −${money(r.bet)}`;
+  $('raceResult').className = win ? 'win' : '';
+  if (win) { flash(r.payout); sound.win(r.odds >= 8 ? 'big' : 'medium'); track!.celebrate(r.odds >= 8); } else sound.lose();
+  sync(); renderRace();
+}
+function leaveRace(viaEsc = false) {
+  if (traveling) return;
+  if (raceView === 'live') { toast('比賽還沒結束喵！可以按快轉'); return; }
+  enterWalk(viaEsc);
+  travel('lounge');
 }
 
 // ---------- 對獎 ----------
@@ -672,7 +791,7 @@ function showQuick() {
   Q.persistQuick(quick);
 }
 function enterQuick() {
-  if ((mode !== 'walk' && mode !== 'title') || place === 'lounge' || traveling) return;
+  if ((mode !== 'walk' && mode !== 'title') || place !== 'shop' || traveling) return;
   sound.unlock();
   quick = Q.loadQuick();
   shownMoney = quick.money;
@@ -889,6 +1008,7 @@ addEventListener('keydown', (e) => {
     if (performance.now() - unlockedAt < 300) return;
     if (quick) { if (mode === 'scratch' && scratch.finished) { if (Q.quickOver(quick)) openSummary(); else openPicker(); } else exitQuick(true); }
     else if (mode === 'table') leaveTable(true);
+    else if (mode === 'race') leaveRace(true);
     else if (mode === 'talk') enterWalk(true);
     else if (mode === 'scratch') leaveDesk(true);
     else if (mode === 'check') finishCheck();
@@ -903,6 +1023,10 @@ addEventListener('keydown', (e) => {
     else if (e.code === 'KeyD') actHand('double');
     else if (e.code === 'KeyE') dealHand();
     else if (!$('chips').hidden) ($('chips').children[+e.key - 1] as HTMLButtonElement | undefined)?.click();
+  } else if (mode === 'race') {
+    if (e.code === 'KeyE') goRace();
+    else if (e.code === 'KeyF') fastRace();
+    else if (raceView === 'bet') ($('dogList').children[+e.key - 1] as HTMLButtonElement | undefined)?.click();
   } else if (mode === 'pick') {
     const p = PRICES[+e.key - 1];
     if (p) buyQuick(p);
@@ -931,6 +1055,9 @@ $('hitBtn').onclick = () => actHand('hit');
 $('standBtn').onclick = () => actHand('stand');
 $('doubleBtn').onclick = () => actHand('double');
 $('leaveTable').onclick = () => leaveTable();
+$('raceGo').onclick = goRace;
+$('raceFast').onclick = fastRace;
+$('leaveRace').onclick = () => leaveRace();
 $('prompt').onclick = interact;
 $('putBack').onclick = () => { if (mode === 'walk') putBack(); };
 $('openMenu').onclick = () => { if (mode === 'walk') setMode('menu'); };
@@ -985,7 +1112,7 @@ function frame(now?: number) {
   timer.update(now);
   const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.05);
   clock += dt;
-  if (mode === 'walk') {
+  if (mode === 'walk' && place !== 'track') {
     if (place === 'lounge') player.update(dt, lounge!.blocks, LOUNGE); else player.update(dt, world.blocks);
     maybeInvite();
   }
@@ -1020,7 +1147,13 @@ function frame(now?: number) {
     m.position.y += (home.y + on * 0.3 - m.position.y) * Math.min(1, dt * 14);
     if (!save.shelf[i]) m.position.copy(home);
   });
-  if (place === 'lounge') lounge!.update(dt, camera.position);
+  if (place === 'track') {
+    track!.update(dt, camera.aspect);
+    const p = track!.pose();
+    camera.position.copy(p.pos); camera.lookAt(p.look); camera.fov = p.fov;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    renderLive();
+  } else if (place === 'lounge') lounge!.update(dt, camera.position);
   else {
     world.clerk.reading = prize.reading;
     world.update(dt, save.settings.night, mode === 'check' ? camera.position : player.pos);
@@ -1046,4 +1179,4 @@ sync();
 setMode('title');
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { __game: { get save() { return save; }, set save(v) { save = v; sync(); }, player, world, scratch, prize, camera, renderer, sync, frame, get mode() { return mode; }, get quick() { return quick; }, get lounge() { return lounge; }, get place() { return place; }, showHand } });
+if (import.meta.env.DEV) Object.assign(window, { __game: { get save() { return save; }, set save(v) { save = v; sync(); }, player, world, scratch, prize, camera, renderer, sync, frame, get mode() { return mode; }, get quick() { return quick; }, get lounge() { return lounge; }, get track() { return track; }, get place() { return place; }, showHand } });

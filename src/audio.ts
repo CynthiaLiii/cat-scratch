@@ -73,6 +73,9 @@ export class Sound {
   tick(k: number) { this.tone(440 + k * 700, 0, 0.05, 0.09, 'square'); }
   /** 門後傳來悶悶的歡呼聲 */
   crowd() { for (let i = 0; i < 5; i++) { this.puff(i * 0.16, 0.7, 0.1 + (i % 3) * 0.05, 420); this.tone(210 + (i * 47) % 130, i * 0.13, 0.55, 0.018, 'triangle', 330); } }
+  /** 起跑的哨聲與開閘 */
+  whistle() { this.tone(2100, 0, 0.32, 0.1, 'square', 2300); this.puff(0.26, 0.12, 0.45, 900); }
+  gallop() { this.puff(0, 0.06, 0.13, 320); this.puff(0.07, 0.05, 0.08, 420); }
   door() { this.tone(210, 0, 0.35, 0.05, 'sawtooth', 150); this.puff(0.28, 0.14, 0.4, 500); }
   lose() { this.tone(392, 0, 0.18, 0.14); this.tone(330, 0.16, 0.3, 0.14); }
   win(level: 'small' | 'medium' | 'big' | 'jackpot') {

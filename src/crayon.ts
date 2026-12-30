@@ -28,8 +28,8 @@ export function crayonize(c: Ctx, w: number, h: number, scale = 1, grain = 0.09)
   return out;
 }
 
-/** puff：泡芙；choco：黑巧；其餘三種是娛樂室的荷官 */
-export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3, puff: 4, choco: 5, calico: 6, tuxedo: 7, gray: 8 } as const;
+/** puff：泡芙；choco：黑巧；calico、tuxedo、gray 是娛樂室的荷官；shiba 之後是賽狗場的小狗 */
+export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3, puff: 4, choco: 5, calico: 6, tuxedo: 7, gray: 8, shiba: 9, beagle: 10, cloud: 11, ink: 12, spot: 13, peanut: 14 } as const;
 export const PART = { head: 0, body: 1, tail: 2, arm: 3, paw: 4, other: 5 } as const;
 
 /** 所有角色共用的色調（白天／夜晚），直接是螢幕顯示的顏色 */
@@ -76,6 +76,51 @@ float inEar(vec3 q, float grow) {
   float h = (q.y - .4) / .5;
   return step(0., h) * step(h, 1.) * step(abs(abs(q.x) - .64 - h * .03), .2 * (1. - h) + grow) * step(.05, q.z);
 }
+/** 小狗：頭的中心在兩眼之間，口鼻往前凸；身體沿著 z，y = 0 是背脊中線 */
+vec3 dogCoat(vec3 q, bool head) {
+  float ax = abs(q.x), front = smoothstep(-.05, .3, q.z);
+  float muzzle = (1. - smoothstep(.85, 1., length(vec2(q.x / .5, (q.y + .5) / .42)))) * front;
+  float brow = (1. - smoothstep(.1, .13, length(vec2(ax - .34, (q.y - .36) * 1.3)))) * front;
+  bool body = uPart == ${PART.body}, leg = uPart == ${PART.arm}, tail = uPart == ${PART.tail};
+  float sock = smoothstep(-.72, -.86, q.y);
+  if (uCoat == ${COAT.shiba}) {
+    vec3 fur = vec3(.9, .56, .27);
+    if (head) {
+      vec3 c = mix(fur, MILK, smoothstep(-.12, -.3, q.y - (ax - .5) * .5) * front);
+      return mix(mix(c, MILK, brow), EAR, inEar(q, -.03));
+    }
+    if (body) return mix(fur, MILK, smoothstep(-.12, -.3, q.y));
+    return leg ? mix(fur, MILK, sock) : mix(fur, MILK, smoothstep(.12, .3, q.z));
+  }
+  if (uCoat == ${COAT.beagle}) {
+    vec3 fur = vec3(.76, .46, .24);
+    if (head) {
+      float blaze = (1. - smoothstep(.1, .15, ax - max(0., q.y - .3) * -.1)) * front;
+      return mix(mix(fur, BARK, smoothstep(.8, .9, ax)), SNOW, max(muzzle, blaze));
+    }
+    if (body) return mix(mix(SNOW, fur, smoothstep(-.2, -.1, q.y + sin(q.z * 5.) * .06)), SOOT, smoothstep(.16, .26, q.y + sin(q.z * 4.) * .08));
+    return tail ? mix(SOOT, SNOW, smoothstep(.85, 1., q.y)) : SNOW;
+  }
+  if (uCoat == ${COAT.cloud}) {
+    vec3 c = vec3(.985, .96, .915);
+    if (!head) return c;
+    c = mix(c, BLUSH, .6 * (1. - smoothstep(.09, .17, length(vec2(ax - .7, (q.y + .3) * 1.3)))) * front);
+    return mix(c, vec3(.97, .8, .74), inEar(q, -.03));
+  }
+  if (uCoat == ${COAT.ink}) {
+    vec3 tan = vec3(.78, .48, .24);
+    if (head) return mix(mix(INK, tan, max(brow, muzzle)), EAR * .7, inEar(q, -.05));
+    return leg ? mix(INK, tan, sock) : INK;
+  }
+  if (uCoat == ${COAT.spot}) {
+    if (head && ax > .86) return SOOT;
+    return mix(SNOW, SOOT, step(head ? .7 : .64, noise(q * 3.1 + 9.)) * (1. - muzzle));
+  }
+  vec3 fur = vec3(.62, .34, .17);
+  if (head) return mix(mix(fur, BARK * .8, smoothstep(.82, .9, ax)), vec3(.88, .64, .4), max(muzzle, brow));
+  if (body) return mix(fur, vec3(.88, .64, .4), smoothstep(-.3, -.45, q.y));
+  return leg ? mix(fur, vec3(.88, .64, .4), sock) : fur;
+}
 vec3 coat(vec3 q) {
   float ax = abs(q.x), front = smoothstep(-.05, .25, q.z);
   if (uCoat == ${COAT.plain}) return uColor;
@@ -84,6 +129,7 @@ vec3 coat(vec3 q) {
     return INK;
   }
   bool head = uPart == ${PART.head};
+  if (uCoat >= ${COAT.shiba}) return dogCoat(q, head);
   if (uCoat == ${COAT.choco}) return CHOCO;
   if (uCoat == ${COAT.puff}) {
     // 頭頂和耳朵像烤過的泡芙皮，往下是奶油
@@ -166,7 +212,8 @@ void main() {
   float eye = 0.;
   if (uPart == ${PART.head} && vP.z > 0.) {
     vec3 e = mix(vP, q, .35);
-    vec2 d = vec2(abs(e.x) - .37, (e.y + .22) / uBlink);
+    // 小狗的眼睛高一點，才不會被口鼻擋住
+    vec2 d = vec2(abs(e.x) - .37, (e.y + (uCoat >= ${COAT.shiba} ? -.05 : .22)) / uBlink);
     float r = length(d);
     eye = 1. - step(.205, r);
     if (eye > 0.) {
@@ -181,7 +228,7 @@ void main() {
   float grain = noise(g * .8) - .5, h = dot(n, normalize(vec3(.28, .82, .5))) * .5 + .5, ndv = max(0., dot(n, v));
   if (eye < .5) {
     if (uCoat == ${COAT.choco}) col += vec3(.17, .095, .055) * smoothstep(.45, 1., h + grain * .22) + vec3(.09, .05, .03) * pow(1. - ndv, 3.);
-    else if (uCoat == ${COAT.black} || (uCoat == ${COAT.tuxedo} && col.r < .4)) col += vec3(.075, .07, .086) * smoothstep(.45, 1., h + grain * .22) + vec3(.045) * pow(1. - ndv, 3.);
+    else if (uCoat == ${COAT.black} || ((uCoat == ${COAT.tuxedo} || uCoat == ${COAT.ink}) && col.r < .4)) col += vec3(.075, .07, .086) * smoothstep(.45, 1., h + grain * .22) + vec3(.045) * pow(1. - ndv, 3.);
     else {
       col *= mix(vec3(.74, .665, .66), vec3(1.), smoothstep(.2, .62, h + grain * .2));
       if (uCoat == ${COAT.tabby}) col = mix(BARK, col, smoothstep(.1, .3, ndv + grain * .2));
@@ -202,15 +249,17 @@ export interface CrayonOptions {
   fuzz?: number;
   /** 筆觸細緻度；離鏡頭很近的貓掌要更細 */
   grain?: number;
+  /** 絨毛層數；同時出現很多隻時用少一點 */
+  shells?: number;
 }
 export type CrayonMesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
 export function crayonMesh(geometry: THREE.BufferGeometry, opt: CrayonOptions): CrayonMesh {
-  const g = new THREE.InstancedBufferGeometry();
+  const g = new THREE.InstancedBufferGeometry(), shells = opt.shells ?? SHELLS;
   g.setIndex(geometry.index);
   g.setAttribute('position', geometry.getAttribute('position')); g.setAttribute('normal', geometry.getAttribute('normal'));
-  g.setAttribute('shell', new THREE.InstancedBufferAttribute(Float32Array.from({ length: SHELLS }, (_, i) => i / (SHELLS - 1)), 1));
-  g.instanceCount = SHELLS;
+  g.setAttribute('shell', new THREE.InstancedBufferAttribute(Float32Array.from({ length: shells }, (_, i) => i / Math.max(1, shells - 1)), 1));
+  g.instanceCount = shells;
   const c = new THREE.Color(opt.color ?? '#ffffff').convertLinearToSRGB();
   const m = new THREE.ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, toneMapped: false,
@@ -226,6 +275,6 @@ export function crayonMesh(geometry: THREE.BufferGeometry, opt: CrayonOptions): 
   mesh.castShadow = true;
   // 陰影只需要本體，不用重畫每一層絨毛
   mesh.onBeforeShadow = () => { g.instanceCount = 1; };
-  mesh.onAfterShadow = () => { g.instanceCount = SHELLS; };
+  mesh.onAfterShadow = () => { g.instanceCount = shells; };
   return mesh;
 }

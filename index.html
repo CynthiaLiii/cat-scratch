@@ -58,6 +58,20 @@
       <button id="leaveTable">離開牌桌<span class="kb">（Esc）</span></button>
     </div>
   </div>
+  <div id="racebar" hidden>
+    <div id="raceTitle"></div>
+    <div id="raceResult" role="status"></div>
+    <div id="dogList"></div>
+    <div id="raceChips" class="row center"></div>
+    <div class="row center">
+      <button id="raceGo" class="primary"><span id="raceGoText"></span><kbd class="kb">E</kbd></button>
+      <button id="leaveRace">離開賽狗場<span class="kb">（Esc）</span></button>
+    </div>
+  </div>
+  <div id="racelive" hidden>
+    <ol id="rank" aria-label="目前名次"></ol>
+    <div class="row center"><span id="raceNote"></span><button id="raceFast" aria-pressed="false">快轉<kbd class="kb">F</kbd></button></div>
+  </div>
   <div id="fade" aria-hidden="true"></div>
   <div id="picker" hidden>
     <h2 id="pickTitle">想刮哪一種？</h2>

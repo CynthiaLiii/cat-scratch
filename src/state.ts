@@ -1,6 +1,7 @@
 /** 遊戲狀態與規則：買票、刮票、兌獎、打工、成就、存檔。 */
 import { createTicket, MIN_PRICE, type OddsMode, PRICES, type Ticket, topPrize } from './economy.ts';
 import * as B from './blackjack.ts';
+import * as R from './race.ts';
 
 export const START_MONEY = 5_000;
 export const SLOTS_PER_RACK = 12;
@@ -26,6 +27,8 @@ export interface Stats {
   trashed: number; returned: number; greeted: number; chatted: number; petted: number;
   /** 娛樂室：進門次數、21 點把數、贏的把數、連贏、Blackjack 次數、單把最高下注 */
   visits: number; hands: number; handWins: number; handStreak: number; bestHandStreak: number; blackjacks: number; maxBet: number;
+  /** 賽狗：場數、押中次數、押中冷門狗的次數 */
+  races: number; raceWins: number; upsets: number;
 }
 
 export interface SaveData {
@@ -48,6 +51,8 @@ export interface SaveData {
   secret: { open: boolean; asked: number; loaf: boolean; tiger: boolean };
   /** 還沒玩完的一把 21 點，注金已經付了 */
   round: B.Round | null;
+  /** 這一場賽狗；ticket 有東西代表已下注、還沒看完 */
+  race: R.Race;
   /** 已達成、已領獎的成就編號 */
   achievements: string[];
   claimed: string[];
@@ -60,6 +65,7 @@ const newStats = (): Stats => ({
   bestRatio: 0, winStreak: 0, bestWinStreak: 0, loseStreak: 0, bestLoseStreak: 0, nightScratched: 0, maxMoney: START_MONEY, rewards: 0,
   trashed: 0, returned: 0, greeted: 0, chatted: 0, petted: 0,
   visits: 0, hands: 0, handWins: 0, handStreak: 0, bestHandStreak: 0, blackjacks: 0, maxBet: 0,
+  races: 0, raceWins: 0, upsets: 0,
 });
 
 const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: false, tiger: false });
@@ -68,7 +74,7 @@ export function newSave(odds: OddsMode = 'fun'): SaveData {
   const s: SaveData = {
     version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
     unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], achievements: [], claimed: [],
-    secret: newSecret(), round: null,
+    secret: newSecret(), round: null, race: R.newRace(1),
     stats: newStats(),
     settings: { odds, volume: 0.6, sensitivity: 1, night: false, walk: 1 },
   };
@@ -175,7 +181,7 @@ export function dropLosers(s: SaveData, where: 'trashed' | 'returned', only?: Ti
 
 /** 買不起票，手上也沒有能刮或能兌的票 */
 export const isBroke = (s: SaveData) =>
-  s.money < MIN_PRICE && !s.toScratch.length && !s.toRedeem.length && !s.round;
+  s.money < MIN_PRICE && !s.toScratch.length && !s.toRedeem.length && !s.round && !s.race.ticket;
 
 export const isWorking = (s: SaveData) => s.cansOnFloor.length > 0 || s.cansInBag > 0;
 
@@ -249,8 +255,28 @@ function closeHand(s: SaveData, r: B.Round) {
   else if (r.payout < r.bet) st.handStreak = 0;
 }
 
+// ---------- 賽狗 ----------
+/** 付錢押第一名；名次在這時就決定 */
+export function betRace(s: SaveData, dog: number, bet: number): R.RaceTicket | null {
+  if (s.race.ticket || !R.DOGS[dog] || !(R.RACE_BETS as readonly number[]).includes(bet) || s.money < bet) return null;
+  s.money -= bet;
+  return (s.race.ticket = { dog, bet, order: R.drawOrder(s.race), seed: Math.floor(Math.random() * 2 ** 31) });
+}
+/** 比賽看完：發獎金、換下一場 */
+export function finishRace(s: SaveData) {
+  const { ticket, no } = s.race;
+  if (!ticket) return null;
+  const payout = R.racePayout(s.race), odds = R.raceOdds(s.race)[ticket.dog]!;
+  s.money += payout;
+  s.stats.races++;
+  if (payout) { s.stats.raceWins++; if (odds >= R.UPSET_ODDS) s.stats.upsets++; }
+  s.race = R.newRace(no + 1);
+  return { ...ticket, odds, payout };
+}
+
 export function objective(s: SaveData): string {
   if (s.round) return '娛樂室有一把 21 點還沒玩完';
+  if (s.race.ticket) return '賽狗場有一場比賽還沒看完';
   if (s.cansInBag && !s.cansOnFloor.length) return '把罐子拿到門邊的回收桶換錢';
   if (s.cansOnFloor.length && s.money < MIN_PRICE) return `打工中：撿起地上的空罐（剩 ${s.cansOnFloor.length} 個）`;
   if (s.unpaid.length) return `到櫃台結帳（${s.unpaid.length} 張）`;
@@ -285,7 +311,7 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
-  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; }
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; d.race ??= R.newRace(1); }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

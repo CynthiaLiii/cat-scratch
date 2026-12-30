@@ -1,13 +1,13 @@
 /** 店裡的貓與玩家的貓掌（立體），以及票面上的平面貓頭。 */
 import * as THREE from 'three';
-import { COAT, crayonize, crayonMesh, type CrayonMesh } from './crayon.ts';
+import { crayonize, crayonMesh, type CrayonMesh } from './crayon.ts';
 import { blend, ellipsoid, limb, rope, sculpt, type Sdf } from './sculpt.ts';
 import { pawPath } from './textures.ts';
 
 type Ctx = CanvasRenderingContext2D;
 export type Coat = 'siamese' | 'tabby' | 'black';
 /** 立體貓咪的花色 */
-export type Fur = Exclude<keyof typeof COAT, 'plain'>;
+export type Fur = 'siamese' | 'tabby' | 'black' | 'puff' | 'choco' | 'calico' | 'tuxedo' | 'gray';
 
 const LOOK = {
   siamese: { fur: '#f6ead9', dark: '#54403a', edge: '#e6d3bf', ring: '#fff6e6', pupil: '#2c211f' },

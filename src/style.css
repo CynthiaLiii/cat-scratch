@@ -104,6 +104,21 @@ kbd { font: inherit; font-size: 13px; border: 2px solid var(--ink); border-radiu
 #handResult { font-size: 25px; font-weight: 900; } #handResult:empty { display: none; }
 #handResult.win { color: var(--red); animation: pop .4s cubic-bezier(.2, 1.8, .5, 1); }
 #chips button[aria-pressed=true] { background: var(--teal); color: #fff; }
+#racebar, #racelive { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 96vw; display: grid; justify-items: center; gap: 10px; background: rgba(251, 236, 203, .95); border: 4px solid var(--ink); border-radius: 18px; padding: 12px 18px; font-weight: 800; }
+#racebar { width: min(820px, 96vw); }
+#raceTitle { font-size: 18px; }
+#raceResult { font-size: 25px; font-weight: 900; text-align: center; } #raceResult:empty { display: none; }
+#raceResult.win { color: var(--red); animation: pop .4s cubic-bezier(.2, 1.8, .5, 1); }
+#dogList { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; }
+.dog { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; line-height: 1.3; }
+.dog b { font-size: 18px; } .dog > span { font-size: 13px; } .dog .odds { font-size: 19px; color: var(--red); font-variant-numeric: tabular-nums; }
+.dog[aria-pressed=true] { background: var(--gold); box-shadow: 0 0 0 3px var(--red); }
+.num { display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; margin-right: 5px; border: 2px solid var(--ink); border-radius: 50%; color: #fff; font-size: .85em; font-style: normal; }
+#raceChips button[aria-pressed=true], #raceFast[aria-pressed=true] { background: var(--teal); color: #fff; }
+#rank { list-style: none; display: flex; gap: 7px; margin: 0; padding: 0; }
+#rank li { white-space: nowrap; display: flex; align-items: center; padding: 4px 10px 4px 5px; background: #fff7e4; border: 3px solid #cfa77c; border-radius: 12px; font-size: 16px; }
+#rank li.own { background: var(--gold); border-color: var(--red); }
+#raceNote { align-self: center; font-size: 17px; font-variant-numeric: tabular-nums; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ---------- 觸控與小螢幕 ---------- */
@@ -127,6 +142,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   #scratchbar button { font-size: 15px; padding: 9px 14px; }
   #talk { padding: 18px 14px 12px; bottom: calc(10px + env(safe-area-inset-bottom)); } #talkText { font-size: 16px; margin-bottom: 8px; } #talk button { font-size: 15px; padding: 9px 12px; }
   #tablebar { padding: 8px 10px 10px; gap: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); } #tablebar button { font-size: 15px; padding: 9px 12px; } #tablebar .row { gap: 7px; } #handInfo { font-size: 15px; } #handInfo b { font-size: 21px; } #handResult { font-size: 20px; }
+  #racebar, #racelive { padding: 9px 10px 10px; gap: 7px; bottom: calc(8px + env(safe-area-inset-bottom)); } #racebar button, #racelive button { font-size: 14px; padding: 8px 10px; } #racebar .row { gap: 6px; } #raceTitle { font-size: 15px; } #raceResult { font-size: 19px; }
+  #dogList { grid-template-columns: repeat(3, 1fr); gap: 6px; } #racebar .dog { padding: 5px 2px; gap: 0; } .dog b { font-size: 16px; } .dog > span { font-size: 12px; } .dog .odds { font-size: 17px; }
+  #rank { gap: 4px; } #rank li { padding: 3px 5px; font-size: 13px; border-width: 2px; } #rank .num { margin-right: 3px; } #raceNote { font-size: 14px; }
   #picker { padding: 12px; gap: 10px; } #pickList { gap: 8px; } .pick { padding: 6px; } .pick b { font-size: 17px; } .pick span { font-size: 12px; }
   .hero button { font-size: 18px; padding: 10px 20px; }
   .overlay { padding: 10px; } .card { padding: 16px 18px; border-width: 4px; }
@@ -135,6 +153,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .head { gap: 10px; flex-wrap: wrap; } h2 { font-size: 23px; }
   .head button { padding: 8px 12px; font-size: 15px; }
 }
+/* 直拿時只顯示自己押的那隻的名字，其他看號碼 */
+@media (max-width: 480px) { #rank li:not(.own) .nm { display: none; } #rank li { font-size: 16px; } #rank li:not(.own) .num { margin: 0; } }
 @media (max-height: 480px) {
   /* 橫拿時放到左下，不要蓋住中間的票 */
   #checkbar { padding: 6px 14px; left: calc(12px + env(safe-area-inset-left)); transform: none; min-width: 0; width: 36vw; max-width: 270px; } #checkResult { min-height: 1.2em; }
@@ -142,6 +162,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   #talkList { grid-template-columns: 1fr 1fr; }
   /* 牌桌的按鈕收到右邊，不要蓋住牌 */
   #tablebar { left: auto; right: calc(10px + env(safe-area-inset-right)); transform: none; width: 214px; bottom: 8px; } #handInfo { text-align: center; } #tablebar button { padding: 7px 10px; font-size: 14px; }
+  #racebar { left: auto; right: calc(10px + env(safe-area-inset-right)); transform: none; width: 318px; bottom: 6px; padding: 6px 8px; gap: 5px; } #racebar .dog { padding: 2px; line-height: 1.2; } #racebar #raceChips button { padding: 5px 6px; font-size: 12px; } #racebar #raceChips { gap: 4px; flex-wrap: nowrap; } #racebar button { padding: 6px 10px; }
+  #racelive { padding: 5px 10px; gap: 4px; } #racelive button { padding: 4px 10px; }
   /* 六張排成一列，上面留給金額與按鈕 */
   #picker { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 12px; gap: 6px; } #pickList { grid-template-columns: repeat(6, 1fr); } #picker h2 { font-size: 18px; } #settle { padding: 5px 14px; font-size: 14px; }
   #sumList { grid-template-columns: auto auto auto auto; width: 100%; gap: 6px 14px; margin: 8px 0 12px; }

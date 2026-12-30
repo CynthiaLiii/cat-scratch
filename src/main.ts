@@ -63,8 +63,7 @@ const sceneNow = () => place === 'lounge' ? lounge!.scene : place === 'track' ? 
 let achvBack: 'walk' | 'menu' | 'scratch' = 'walk';
 /** 瀏覽器因 Esc 解除滑鼠鎖定的時間：同一次 Esc 不能再觸發別的動作 */
 let unlockedAt = -1e9;
-/** 這次玩的時候滑鼠鎖定曾經成功過 */
-let lockWorked = false;
+/** 滑鼠現在有沒有鎖住 */
 let locked = false;
 let hovered: Interactable | null = null;
 /** 直接刮模式進行中；null 代表在店裡 */
@@ -302,24 +301,29 @@ function setMode(m: Mode) {
   if (m !== 'walk' && m !== 'check' && document.pointerLockElement) document.exitPointerLock();
 }
 
-/** 刮的時候用貓掌代替游標；刮完貓掌會退開，要把游標還給玩家 */
-function updateCursor() { canvas.classList.toggle('scratching', mode === 'scratch' && !scratch.finished); }
+/** 走動時一律不顯示游標，免得轉視角時頭暈。刮的時候用貓掌代替；刮完貓掌會退開，要把游標還給玩家 */
+function updateCursor() {
+  document.body.classList.toggle('walking', mode === 'walk' && !touching);
+  canvas.classList.toggle('scratching', mode === 'scratch' && !scratch.finished);
+}
 
 function lockMouse() {
   if (touching) { player.dragLook = true; return; }
   if (mode !== 'walk' || document.pointerLockElement) return;
-  player.dragLook = false;
   try { void Promise.resolve(canvas.requestPointerLock()).catch(lockFailed); } catch { lockFailed(); }
 }
-/** 瀏覽器暫時不給鎖定（例如剛按過 Esc）：先用拖曳轉視角，點一下畫面會再試 */
+let lockTimer = 0, lockTries = 0;
+/** 瀏覽器暫時不給鎖定（例如剛按過 Esc）：先直接跟著滑鼠轉，按移動鍵或點一下畫面會再試 */
 function lockFailed() {
-  if (player.dragLook) return;
   player.dragLook = true;
-  if (lockWorked && mode === 'walk') toast('點一下畫面，繼續轉視角');
+  // 剛按過 Esc 的一秒多內瀏覽器都會拒絕，所以隔一下自動再試幾次
+  clearTimeout(lockTimer);
+  if (mode === 'walk' && !touching && lockTries < 8) lockTimer = window.setTimeout(() => { lockTries++; lockMouse(); }, 350);
 }
 function enterWalk(viaEsc = false) {
   sound.unlock();
   setMode('walk');
+  lockTries = 0;
   (document.activeElement as HTMLElement | null)?.blur();
   canvas.focus();
   // Esc 還按著的時候鎖定，會立刻又被瀏覽器解除，所以等放開再鎖
@@ -671,7 +675,7 @@ function leaveSlot(viaEsc = false) {
 // ---------- 推幣機 ----------
 /** 這次坐下來投了多少、拿回多少 */
 const pushed = { paid: 0, back: 0 };
-/** 按得比較快時排隊的幾枚（左 0、右 1），以及離下一枚的秒數 */
+/** 剛按下、還沒投出去的那一枚（左 0、右 1），以及離下一枚的秒數 */
 let pushQueue: Side[] = [], pushWait = 0;
 /** 不足一步的時間；剛掉下來還沒顯示的錢 */
 let pushTime = 0, pushGain = 0, pushShow = 0;
@@ -683,21 +687,21 @@ function openPusher() {
 function renderPush() {
   if (mode !== 'push') return;
   const out = $('pushResult');
-  out.replaceChildren(...(pushed.paid ? [`投入 ${money(pushed.paid)}`, `拿回 ${money(pushed.back)}`] : ['從哪一邊投？']).map((t) => el('span', '', t)));
+  out.replaceChildren(...(pushed.paid ? [`投入 ${money(pushed.paid)}`, `拿回 ${money(pushed.back)}`] : ['看準時機再投！']).map((t) => el('span', '', t)));
   for (const id of ['pushLeft', 'pushRight']) $<HTMLButtonElement>(id).disabled = save.money < COIN_PRICE;
 }
 /** 按一下投一枚 */
 function pushCoin(side: Side) {
   if (mode !== 'push') return;
   if (save.money < COIN_PRICE * (pushQueue.length + 1)) { sound.deny(); toast('錢不夠喵'); return; }
-  if (pushQueue.length < 3) pushQueue.push(side);
+  if (!pushQueue.length) pushQueue.push(side);
 }
 function playPusher(dt: number) {
   const m = lounge!.pusher;
   pushWait -= dt;
   if (pushQueue.length && pushWait <= 0) {
     const side = pushQueue.shift()!;
-    pushWait = 0.25;
+    pushWait = 0.16;
     if (S.insertCoin(save, side)) { m.spit(side); pushed.paid += COIN_PRICE; sound.insert(); flash(-COIN_PRICE); S.persist(save); } else pushQueue = [];
     renderPush();
   }
@@ -1128,6 +1132,7 @@ function setSharpness() {
 }
 function setTouching(on: boolean) {
   touching = on;
+  updateCursor();
   document.body.classList.toggle('touch', on);
   if (on && document.pointerLockElement) document.exitPointerLock();
   // 手機螢幕像素很密，稍微降低解析度換取流暢
@@ -1160,6 +1165,15 @@ function movePinch(e: PointerEvent) {
 const toNdc = (x: number, y: number) => new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
 const ndc = (e: PointerEvent) => toNdc(e.clientX, e.clientY);
 let dragging = false, dragDist = 0;
+/** 滑鼠沒鎖住時，鼠標靠到畫面左右邊緣就慢慢繼續轉；-1（左）到 1（右） */
+let edgeTurn = 0;
+const EDGE_ZONE = 0.12;
+function trackEdge(x: number) {
+  const w = innerWidth * EDGE_ZONE, past = x < w ? x / w - 1 : x > innerWidth - w ? 1 - (innerWidth - x) / w : 0;
+  edgeTurn = THREE.MathUtils.clamp(past, -1, 1);
+}
+document.addEventListener('pointerleave', () => { edgeTurn = 0; });
+addEventListener('blur', () => { edgeTurn = 0; });
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   if (mode === 'scratch') {
@@ -1179,7 +1193,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (mode !== 'walk') return;
   if (touching) { touch.down(e); return; }
   if (document.pointerLockElement) interact();
-  else { dragging = true; dragDist = 0; }
+  else { dragging = true; dragDist = 0; lockMouse(); }
 });
 addEventListener('pointermove', (e) => {
   if (mode === 'scratch' && touching && pinching) { movePinch(e); return; }
@@ -1194,7 +1208,13 @@ addEventListener('pointermove', (e) => {
   if (mode !== 'walk') return;
   if (touching) { touch.move(e); return; }
   if (document.pointerLockElement) player.look(e.movementX, e.movementY);
-  else if (dragging) { dragDist += Math.hypot(e.movementX, e.movementY); player.look(-e.movementX * 1.6, -e.movementY * 1.6); }
+  else {
+    // 沒鎖住時照樣跟著滑鼠轉；游標從別處跳回來的一大步不算
+    const far = Math.hypot(e.movementX, e.movementY);
+    if (dragging) dragDist += far;
+    if (far < 200) player.look(e.movementX, e.movementY);
+    trackEdge(e.clientX);
+  }
 });
 canvas.addEventListener('wheel', (e) => {
   if (mode !== 'scratch') return;
@@ -1216,7 +1236,6 @@ const release = (e: PointerEvent) => {
   if (touching) { touch.up(e); return; }
   if (dragging && dragDist < 5) {
     interact();
-    lockMouse();
   }
   dragging = false;
 };
@@ -1224,7 +1243,7 @@ addEventListener('pointerup', release);
 addEventListener('pointercancel', (e) => { dragging = false; liftScratch(e); touch.up(e, true); });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) {
-    player.dragLook = false; lockWorked = locked = true;
+    player.dragLook = false; locked = true; lockTries = 0; edgeTurn = 0;
     // 鎖定太晚才生效、人已經坐下了：馬上放開，否則游標不會動
     if (mode !== 'walk' && mode !== 'check') document.exitPointerLock();
     return;
@@ -1243,6 +1262,8 @@ addEventListener('keydown', (e) => {
   const inField = e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement;
   if (e.code === 'Tab' && mode === 'walk') { e.preventDefault(); setMode('menu'); return; }
   if (e.repeat || inField) return;
+  // 滑鼠還沒鎖住就趁按鍵再試一次，瀏覽器才會答應
+  if (mode === 'walk' && !touching && e.code !== 'Escape') { lockTries = 0; lockMouse(); }
   if (e.code === 'Escape') {
     if (performance.now() - unlockedAt < 300) return;
     if (quick) { if (mode === 'scratch' && scratch.finished) { if (Q.quickOver(quick)) openSummary(); else openPicker(); } else exitQuick(true); }
@@ -1395,6 +1416,8 @@ function frame(now?: number) {
   timer.update(now);
   const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.05);
   clock += dt;
+  if (mode !== 'walk' || touching) edgeTurn = 0;
+  else if (edgeTurn && !document.pointerLockElement) player.yaw -= edgeTurn * Math.abs(edgeTurn) * 1.6 * dt;
   if (mode === 'walk' && place !== 'track') {
     if (place === 'lounge') player.update(dt, lounge!.blocks, LOUNGE); else player.update(dt, world.blocks);
     maybeInvite();

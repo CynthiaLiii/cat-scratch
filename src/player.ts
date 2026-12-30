@@ -3,7 +3,7 @@ import { ROOM, type Block } from './world.ts';
 
 const EYE = 1.42, RADIUS = 0.3, SPEED = 2.5;
 
-/** 第一人稱移動。優先使用滑鼠鎖定；環境不支援時改成按住拖曳轉視角。 */
+/** 第一人稱移動。優先使用滑鼠鎖定；還沒鎖住時一樣跟著滑鼠轉。 */
 export class Player {
   readonly pos = new THREE.Vector3(0, EYE, 2.2);
   yaw = 0;

@@ -385,7 +385,10 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
-  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret = { ...newSecret(), ...d.secret }; d.round ??= null; d.race ??= R.newRace(1); if (d.pusher?.meter == null) d.pusher = null; d.shift ??= isBroke(d) && isWorking(d); }
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret = { ...newSecret(), ...d.secret }; d.round ??= null; d.race ??= R.newRace(1); if (d.pusher?.meter == null) d.pusher = null;
+    // v1.10 的金幣沒有層數，也還有滑行速度
+    else for (const c of d.pusher.coins) if (c.level == null) { c.level = 0; delete c.v; delete c.low; if (c.kind !== P.TOWER) c.air = 0; }
+    d.shift ??= isBroke(d) && isWorking(d); }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

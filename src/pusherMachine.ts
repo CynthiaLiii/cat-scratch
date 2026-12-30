@@ -1,10 +1,10 @@
-/** 推幣機「推推喵」：機台、來回移動的貓掌推板、左右兩條滑道、中間的幣塔，和一整檯會推擠的金幣。 */
+/** 推幣機「推推喵」：機台、來回移動的貓掌推板、左右擺動的投幣桿、中間的幣塔，和一整檯會推擠的金幣。 */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { goldPaint, lacquerTexture, plate, signTexture, std } from './arcade.ts';
 import { drawCatFace } from './cat.ts';
 import { money } from './economy.ts';
-import { type Bed, type Coin, EDGE, GATE, HALF_W, KINDS, LANE, RISE, ROLL, shelfAt, type Side, TOWER, TOWER_COINS, TOWER_R } from './pusher.ts';
+import { aimAt, ARM_X, armAt, type Bed, type Coin, EDGE, FALL, GATE, HALF_W, KINDS, landing, LANE, RISE, ROLL, shelfAt, type Side, TOWER, TOWER_COINS, TOWER_R } from './pusher.ts';
 import * as T from './textures.ts';
 
 /** 下層檯面的高度、上層推板的厚度、一枚金幣的厚度 */
@@ -15,13 +15,13 @@ const FRONT = BACK + EDGE;
 /** 計量管的左端與長度 */
 const GAUGE_X = -0.155, GAUGE = 0.555;
 
-/** 滑道裡金幣圓心走的路線；d 是 1（右）或 -1（左） */
-const makeChute = (d: 1 | -1) => new THREE.QuadraticBezierCurve3(new THREE.Vector3(d * 0.52, DECK + 0.39, BACK + LANE), new THREE.Vector3(d * 0.54, DECK + 0.13, BACK + LANE), new THREE.Vector3(d * (HALF_W - 0.036), DECK + SHELF + 0.036, BACK + LANE));
-const CHUTES = [makeChute(-1), makeChute(1)] as const;
-const chute = (d: 1 | -1) => CHUTES[d > 0 ? 1 : 0];
-/** 幣塔裡第 i 枚的位置：下面 6 層各三枚，上面 12 枚疊成一柱 */
+/** 投幣桿的轉軸高度、桿長、最大擺角 */
+const PIVOT = DECK + 0.305, ARM = 0.17, TILT = 0.7;
+/** 沿著桿子走 d 公尺的位置 */
+const along = (side: Side, angle: number, d: number) => new THREE.Vector3((side ? ARM_X : -ARM_X) + Math.sin(angle) * d, PIVOT - Math.cos(angle) * d, BACK + LANE);
+/** 幣塔裡第 i 枚的位置：下面 3 層各三枚，上面 11 枚疊成一柱 */
 function towerSpot(i: number) {
-  const layer = i < 18 ? Math.floor(i / 3) : i - 12, a = (i % 3) * 2.094 + layer * 0.35, r = i < 18 ? 0.0415 : 0.003;
+  const layer = i < 9 ? Math.floor(i / 3) : i - 6, a = (i % 3) * 2.094 + layer * 0.35, r = i < 9 ? 0.0415 : 0.003;
   return { x: Math.cos(a) * r, y: 0.008 + THICK * (layer + 0.5), z: Math.sin(a) * r };
 }
 
@@ -82,8 +82,9 @@ export class PusherMachine {
   readonly group = new THREE.Group();
   bed: Bed = { coins: [], t: 0, meter: 0 };
   private shelf = new THREE.Group();
-  private hoods: THREE.Group[] = [];
-  /** 兩個投幣口剛投完幣，往下頓一下的剩餘秒數 */
+  private arms: THREE.Group[] = [];
+  private spots: THREE.Mesh[] = [];
+  /** 兩支投幣桿剛投完幣，抖一下的剩餘秒數 */
   private kick = [0, 0];
   private gauge: THREE.Mesh;
   private gaugeGlow = new THREE.MeshBasicMaterial({ toneMapped: false });
@@ -96,7 +97,7 @@ export class PusherMachine {
   private neon = new THREE.MeshBasicMaterial({ toneMapped: false });
   private lamp = new THREE.PointLight('#ffd08a', 1.5, 2.6, 1.4);
   /** 每枚金幣目前畫在多高、轉幾度；只影響畫面 */
-  private looks = new WeakMap<Coin, { y: number; turn: number; /** 剛離開滑道還沒躺平的程度 */ lean: number }>();
+  private looks = new WeakMap<Coin, { y: number; turn: number; /** 歪多少 */ lean: number; /** 離開投幣桿時的位置 */ from: THREE.Vector3 | null }>();
   private loose: Loose[] = [];
   private time = 0;
   private party = 0;
@@ -150,14 +151,19 @@ export class PusherMachine {
     put(new THREE.PlaneGeometry(HALF_W * 2 - 0.02, SHELF - 0.004), std('#ffffff', face), 0, DECK + SHELF / 2, 0.002, this.shelf, false);
     box(HALF_W * 2 - 0.004, 0.01, 0.012, gold, 0, DECK + SHELF - 0.004, -0.004, 0.004, this.shelf); g.add(this.shelf);
 
-    // 左右兩條滑道：金幣從上面的投幣口立著滾下來，躺平滑進推板
-    for (const d of [-1, 1]) {
-      const path = chute(d as 1 | -1), hood = new THREE.Group(); this.hoods.push(hood); g.add(hood);
-      const track = new THREE.CatmullRomCurve3(path.getPoints(18).map((p, i, all) => { const q = all[Math.min(i + 1, all.length - 1)]!.clone().sub(all[Math.max(i - 1, 0)]!).normalize(); return new THREE.Vector3(p.x + d * -q.y * 0.044, p.y + d * q.x * 0.044, p.z); }));
-      for (const k of [-1, 1]) put(new THREE.TubeGeometry(track, 24, 0.0065, 8), gold, 0, 0, k * 0.017);
-      put(new THREE.TubeGeometry(track, 24, 0.012, 6), red, 0, 0, 0);
-      box(0.125, 0.1, 0.085, red, d * 0.52, DECK + 0.43, BACK + LANE, 0.028, hood); box(0.135, 0.018, 0.095, gold, d * 0.52, DECK + 0.383, BACK + LANE, 0.007, hood); box(0.09, 0.012, 0.022, black, d * 0.52, DECK + 0.479, BACK + LANE, 0.004, hood);
-      put(new THREE.CircleGeometry(0.034, 28), new THREE.MeshStandardMaterial({ map: faceTexture(0), roughness: 0.5 }), d * 0.52, DECK + 0.435, BACK + LANE + 0.0435, hood, false);
+    // 左右兩支投幣桿：掛在金色橫桿上，像鐘擺一樣擺動
+    const beam = put(new THREE.CylinderGeometry(0.011, 0.011, 1.0, 12), gold, 0, PIVOT, BACK + LANE); beam.rotation.z = Math.PI / 2;
+    for (const x of [-0.5, 0.5]) { const arm = put(new THREE.CylinderGeometry(0.011, 0.011, LANE + 0.02, 10), gold, x, PIVOT, BACK + LANE / 2); arm.rotation.x = Math.PI / 2; put(new THREE.SphereGeometry(0.02, 14, 10), red, x, PIVOT, BACK + LANE); }
+    for (const x of [-ARM_X, ARM_X]) {
+      const arm = new THREE.Group(); arm.position.set(x, PIVOT, BACK + LANE); g.add(arm); this.arms.push(arm);
+      box(0.05, ARM, 0.012, red, 0, -ARM / 2, -0.018, 0.005, arm);
+      for (const d of [-1, 1]) put(new THREE.CylinderGeometry(0.008, 0.008, ARM, 10), gold, d * 0.042, -ARM / 2, 0, arm);
+      for (const y of [-0.055, -ARM + 0.012]) box(0.1, 0.014, 0.03, gold, 0, y, 0, 0.005, arm);
+      put(new THREE.CylinderGeometry(0.046, 0.046, 0.05, 36), red, 0, 0, 0, arm).rotation.x = Math.PI / 2;
+      put(new THREE.TorusGeometry(0.046, 0.007, 10, 36), gold, 0, 0, 0.025, arm);
+      put(new THREE.CircleGeometry(0.036, 28), new THREE.MeshStandardMaterial({ map: faceTexture(0), roughness: 0.5 }), 0, 0, 0.0265, arm, false);
+      // 落點的光圈，幫忙抓時機
+      const spot = put(new THREE.RingGeometry(0.03, 0.044, 32), new THREE.MeshBasicMaterial({ color: '#fff3a8', transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }), x, DECK + SHELF + 0.035, BACK + LANE, g, false); spot.rotation.x = -Math.PI / 2; this.spots.push(spot);
     }
     // 幣塔計量管：掉進側溝的金幣會讓它慢慢亮起來
     const pipe = put(new THREE.CapsuleGeometry(0.021, GAUGE, 6, 16), new THREE.MeshBasicMaterial({ color: '#5b2a1c', transparent: true, opacity: 0.3, depthWrite: false }), GAUGE_X + GAUGE / 2, DECK + 0.361, BACK + 0.012, g, false); pipe.rotation.z = Math.PI / 2;
@@ -186,7 +192,7 @@ export class PusherMachine {
     this.lamp.position.set(0, DECK + 0.75, 0.25); g.add(this.lamp);
   }
 
-  /** 從這一邊投了一枚：投幣口往下頓一下 */
+  /** 從這一邊投了一枚：投幣桿抖一下 */
   spit(side: Side) { this.kick[side] = 0.22; }
 
   /** 掉下去的金幣：贏的落進前面的盤子，輸的從側溝消失 */
@@ -213,7 +219,11 @@ export class PusherMachine {
     if (this.party) this.neon.color.set(beat ? '#fff3b8' : '#5fe0c8'); else this.neon.color.setHSL(0.46 + Math.sin(this.time * 0.9) * 0.05, 0.75, 0.62);
     this.lamp.intensity = this.party ? (beat ? 3 : 1.8) : 1.5;
     this.emblem.rotation.y += dt * (this.party > 1 ? 6 : 0.8);
-    this.hoods.forEach((s, i) => { const k = (this.kick[i] = Math.max(0, this.kick[i]! - dt)); s.position.y = -Math.sin((k / 0.22) * Math.PI) * 0.018; });
+    for (const side of [0, 1] as const) {
+      const k = (this.kick[side] = Math.max(0, this.kick[side]! - dt)), arm = this.arms[side]!;
+      arm.rotation.z = armAt(this.bed.t, side) * TILT; arm.scale.y = 1 + Math.sin((k / 0.22) * Math.PI) * 0.08;
+      this.spots[side]!.position.x = aimAt(this.bed.t + ROLL, side);
+    }
     const full = Math.min(1, this.bed.meter / TOWER_COINS);
     this.level += (full - this.level) * Math.min(1, dt * 5);
     this.gauge.scale.x = Math.max(0.001, this.level * GAUGE); this.gaugeGlow.color.set(full > 0.85 && beat ? '#ffd23f' : '#ee5a30');
@@ -222,15 +232,14 @@ export class PusherMachine {
   }
 
   private placeCoins(dt: number) {
-    const count = [0, 0, 0], list = this.bed.coins, heights: number[] = [], o = this.dummy;
+    const count = [0, 0, 0], list = this.bed.coins, o = this.dummy;
     const draw = (kind: number, x: number, y: number, z: number, rx: number, ry: number, s = 1) => {
       const pile = this.piles[kind]!, n = count[kind]!;
       if (n >= pile.instanceMatrix.count) return;
       o.position.set(x, y, z); o.rotation.set(rx, ry, 0); o.scale.setScalar(s); o.updateMatrix(); pile.setMatrixAt(n, o.matrix); count[kind] = n + 1;
     };
     this.plinth.visible = false;
-    list.forEach((c, i) => {
-      heights[i] = 0;
+    list.forEach((c) => {
       if (c.kind === TOWER) {
         // 蓋塔時一枚一枚疊上去；被推動時輕輕搖晃
         const n = Math.ceil((1 - c.air / RISE) * TOWER_COINS), sway = Math.max(0, c.z - 0.5) * Math.sin(this.time * 7) * 0.5;
@@ -239,27 +248,29 @@ export class PusherMachine {
         const top = towerSpot(TOWER_COINS - 1); this.flag.visible = !c.air; this.flag.position.set(top.x + top.y * sway, top.y + THICK / 2, top.z + top.y * Math.max(0, c.z - 0.5) * 1.2);
         return;
       }
-      const base = DECK + THICK / 2 + (c.up ? SHELF : 0), rolling = c.up && c.air > 0;
-      // 壓在別的金幣上時往上墊高，看起來就是一疊
-      let floor = base;
-      if (!rolling) for (let j = 0; j < i; j++) {
-        const q = list[j]!;
-        if (q.up !== c.up || q.air || q.kind === TOWER) continue;
-        const dx = q.x - c.x, dz = q.z - c.z, near = (KINDS[c.kind]!.r + KINDS[q.kind]!.r) * 0.8;
-        if (dx * dx + dz * dz < near * near) floor = Math.max(floor, Math.min(heights[j]! + THICK, base + THICK * 3));
-      }
-      heights[i] = floor;
+      const base = DECK + THICK / 2 + (c.up ? SHELF : 0), dropping = c.up && c.air > 0;
       let look = this.looks.get(c);
-      if (!look) this.looks.set(c, look = { y: floor, turn: ((c.x * 57.3 + c.z * 91.7) % 1) * (c.kind ? 0.9 : 6.28), lean: rolling ? 1 : 0 });
-      if (rolling) {
-        // 立著從滑道滾下來
-        const k = 1 - c.air / ROLL, p = chute(c.x > 0 ? 1 : -1).getPoint(k * k * 0.6 + k * 0.4);
-        look.y = p.y; draw(c.kind, p.x, p.y, p.z, Math.PI / 2, look.turn + Math.sign(c.x) * k * 9);
+      if (!look) this.looks.set(c, look = { y: base + c.level * THICK, turn: ((c.x * 57.3 + c.z * 91.7) % 1) * (c.kind ? 0.9 : 6.28), lean: dropping ? 1 : 0, from: null });
+      if (dropping) {
+        const side: Side = c.x > 0 ? 1 : 0, angle = armAt(this.bed.t, side) * TILT;
+        if (c.air > FALL) {
+          // 立著在桿子裡滾下來
+          const k = 1 - (c.air - FALL) / ROLL, p = along(side, angle, k * k * ARM);
+          look.y = p.y; look.from = null; draw(c.kind, p.x, p.y, p.z, Math.PI / 2, look.turn + k * 4);
+        } else {
+          // 離開桿子，翻一圈掉到落點
+          look.from ??= along(side, angle, ARM);
+          const k = 1 - c.air / FALL, to = base + landing(c, list) * THICK;
+          look.y = THREE.MathUtils.lerp(look.from.y, to, k * k);
+          draw(c.kind, THREE.MathUtils.lerp(look.from.x, c.x, k), look.y, THREE.MathUtils.lerp(look.from.z, BACK + c.z, k), Math.PI / 2 + k * Math.PI * 1.5, look.turn + 4);
+        }
+        look.lean = 0;
         return;
       }
-      if (c.v) look.turn += c.v * dt * 9;
-      look.lean = Math.max(0, look.lean - dt * 5); look.y += (floor - look.y) * Math.min(1, dt * 16);
-      draw(c.kind, c.x, look.y + Math.sin(look.lean * Math.PI / 2) * 0.012, BACK + c.z, look.lean * look.lean * 1.2, look.turn);
+      // 疊在上面的稍微歪一點，看起來比較自然
+      const floor = base + c.level * THICK, tip = c.level ? Math.sin(look.turn * 9) * 0.09 : 0;
+      look.lean += (tip - look.lean) * Math.min(1, dt * 10); look.y += (floor - look.y) * Math.min(1, dt * 18);
+      draw(c.kind, c.x, look.y, BACK + c.z, look.lean, look.turn);
     });
     this.loose = this.loose.filter((c) => (c.life -= dt) > 0);
     for (const c of this.loose) {

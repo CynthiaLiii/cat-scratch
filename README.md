@@ -2,7 +2,7 @@
 
 帶著 5,000 元走進街角的貓貓彩券行，挑票、刮開，再拿去櫃台請店員泡芙對獎。
 
-**[線上玩](https://cynthialiii.github.io/cat-scratch/)**（電腦和手機都可以）
+**[線上玩](https://cat-scratch.cococat-game.workers.dev/)**（電腦和手機都可以）
 
 第一人稱的網頁小遊戲，使用 Three.js、TypeScript 和 Vite，純前端、不需要伺服器。模型、材質、票面和音效全部由程式產生，沒有外部素材檔。
 

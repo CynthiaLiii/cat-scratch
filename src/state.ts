@@ -15,6 +15,9 @@ export const IDLE_CANS = 2;
 export const CAN_REWARD = 25;
 /** 身上有這麼多錢，泡芙會主動邀你到門後 */
 export const VIP_MONEY = 20_000;
+/** 刮滿幾張算常客，泡芙會開門；刮到幾張先給提示 */
+export const REGULAR = 10;
+export const HINT_AT = 5;
 const SAVE_KEY = 'cat-scratch-save';
 
 export interface Stats {
@@ -51,8 +54,8 @@ export interface SaveData {
   cansOnFloor: number[];
   /** 錢花光了，正在打工撿罐子 */
   shift: boolean;
-  /** 店員旁邊那扇門：open 是可以進去；asked 是問過泡芙幾次；另外兩個是聽過的線索 */
-  secret: { open: boolean; asked: number; loaf: boolean; tiger: boolean };
+  /** 店員旁邊那扇門：open 是可以進去；asked 是問過泡芙幾次；loaf、tiger 是聽過的線索；hinted 是給過門後有聲音的提示 */
+  secret: { open: boolean; asked: number; loaf: boolean; tiger: boolean; hinted: boolean };
   /** 還沒玩完的一把 21 點，注金已經付了 */
   round: B.Round | null;
   /** 這一場賽狗；ticket 有東西代表已下注、還沒看完 */
@@ -72,7 +75,7 @@ const newStats = (): Stats => ({
   races: 0, raceWins: 0, upsets: 0,
 });
 
-const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: false, tiger: false });
+const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: false, tiger: false, hinted: false });
 
 export function newSave(odds: OddsMode = 'fun'): SaveData {
   const s: SaveData = {
@@ -223,21 +226,24 @@ export function recycle(s: SaveData): number {
 
 // ---------- 店員旁邊的門 ----------
 export function askDoor(s: SaveData): number { return ++s.secret.asked; }
-/** 摸黑巧，回傳會不會說夢話 */
-export function petLoaf(s: SaveData): boolean {
+/** 摸黑巧，牠會說夢話；線索不限順序 */
+export function petLoaf(s: SaveData): void {
   s.stats.petted++;
-  if (!s.secret.asked) return false;
-  return (s.secret.loaf = true);
+  s.secret.loaf = true;
 }
-/** 跟小虎聊天，回傳會不會說溜嘴 */
+/** 跟小虎聊天，回傳會不會說溜嘴：第一次一定會，之後隔一次說一次 */
 export function chatTiger(s: SaveData): boolean {
   s.stats.chatted++;
-  if (!s.secret.asked) return false;
+  if (s.secret.tiger && s.stats.chatted % 2) return false;
   return (s.secret.tiger = true);
 }
 /** 線索都湊齊，可以跟泡芙說破了 */
 export const knowsSecret = (s: SaveData) => s.secret.asked >= 2 && s.secret.loaf && s.secret.tiger;
-export const invited = (s: SaveData) => !s.secret.open && s.money >= VIP_MONEY;
+export const isRegular = (s: SaveData) => s.stats.scratched >= REGULAR;
+/** 泡芙會主動開門：刮滿張數的常客，或是現金夠多的貴客 */
+export const invited = (s: SaveData) => !s.secret.open && (isRegular(s) || s.money >= VIP_MONEY);
+/** 該提示門後有聲音了；只提示一次 */
+export const hintDue = (s: SaveData) => !s.secret.open && !s.secret.hinted && s.stats.scratched >= HINT_AT;
 
 // ---------- 21 點 ----------
 /** 付注金、發牌；不能下注時回傳 null */
@@ -327,7 +333,7 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
-  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; d.race ??= R.newRace(1); d.shift ??= isBroke(d) && isWorking(d); }
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret = { ...newSecret(), ...d.secret }; d.round ??= null; d.race ??= R.newRace(1); d.shift ??= isBroke(d) && isWorking(d); }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

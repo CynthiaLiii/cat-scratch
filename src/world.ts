@@ -66,6 +66,10 @@ export class World {
   private seep = new THREE.PointLight('#ffb050', 1, 2.2, 1.6);
   /** 門打開的角度目標：0 關著，0.4 虛掩，1.5 全開 */
   doorOpen = 0;
+  /** 門自己開一條縫的剩餘秒數 */
+  tease = 0;
+  /** 提示過了、還沒開：門縫的光亮一點 */
+  lure = false;
 
   constructor() {
     this.scene.background = new THREE.Color('#2a1a1c');
@@ -423,9 +427,10 @@ export class World {
     }
     this.balls = this.balls.filter((b) => b.t < 1);
     this.gold = Math.max(0, this.gold - dt);
-    this.leaf.rotation.y += (this.doorOpen - this.leaf.rotation.y) * Math.min(1, dt * 5);
+    this.tease = Math.max(0, this.tease - dt);
+    this.leaf.rotation.y += (Math.max(this.doorOpen, this.tease ? 0.16 : 0) - this.leaf.rotation.y) * Math.min(1, dt * 5);
     this.flicker += dt;
-    this.seep.intensity = 0.9 + this.leaf.rotation.y * 3 + Math.sin(this.flicker * 7) * 0.18 + Math.sin(this.flicker * 2.3) * 0.2;
+    this.seep.intensity = (this.tease ? 4 : this.lure ? 2 : 0.9) + this.leaf.rotation.y * 3 + Math.sin(this.flicker * 7) * 0.18 + Math.sin(this.flicker * 2.3) * 0.2;
     this.nightMix += ((night ? 1 : 0) - this.nightMix) * Math.min(1, dt * 2.5);
     const n = this.nightMix, L = THREE.MathUtils.lerp;
     const g = this.gold > 0 ? 0.6 + Math.sin(this.gold * 8) * 0.25 : 0;

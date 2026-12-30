@@ -176,6 +176,7 @@ function sync() {
   held.userData.any = hand.length > 0;
   $('putBack').hidden = $('keyQ').hidden = !save.unpaid.length;
   if (!world.doorOpen && save.secret.open) world.doorOpen = 0.42;
+  world.lure = save.secret.hinted && !save.secret.open;
   $('goal').textContent = goalText();
   for (const a of unlock(save)) toast(`成就達成：${a.name}`, true);
   const n = claimable(save).length;
@@ -352,7 +353,7 @@ const things: Interactable[] = [
       toast(`丟掉 ${n} 張，下次會更好！`);
     },
   },
-  { object: world.loaf.root, label: () => '摸摸黑巧', action: () => { world.loaf.pet(); sound.meow(true); if (S.petLoaf(save)) say('loaf', save.secret.open ? '呼嚕……今天手氣不錯……' : '呼嚕……21 點……再一張……', 4.5); } },
+  { object: world.loaf.root, label: () => '摸摸黑巧', action: () => { world.loaf.pet(); sound.meow(true); S.petLoaf(save); say('loaf', save.secret.open ? '呼嚕……今天手氣不錯……' : '呼嚕……21 點……再一張……', 4.5); } },
   { object: world.visitor.root, label: () => '跟小虎聊聊', action: () => { world.visitor.cheer(0.9); sound.meow(); const slip = S.chatTiger(save) && !save.secret.open; say('visitor', slip ? '我昨天在門後輸了……啊，沒事！' : pick(['我都憑直覺挑。', '泡芙今天心情很好。', '昨天有貓中了 500 元！', '沒中的票記得丟垃圾桶。', '有聽到牆後的歡呼聲嗎？']), slip ? 5 : undefined); } },
   guestThing(world.mochi, 'mochi'), guestThing(world.latte, 'latte'),
   { object: world.secretDoor, label: () => save.secret.open ? '進娛樂室' : '看看這扇門', action: useDoor },
@@ -427,21 +428,30 @@ function unlockDoor() {
   world.clerk.cheer(2, 'beckon'); sound.door(); sound.crowd();
   sync();
 }
-/** 現金夠多時，泡芙主動開口 */
+/** 刮滿張數或現金夠多時，泡芙主動開門；刮到一半先讓門後傳出聲音 */
 function maybeInvite() {
-  if (place !== 'shop' || quick || blend > 0 || speaker || traveling || !S.invited(save)) return;
-  unlockDoor(); sound.meow(true);
-  say('clerk', '貴客，要不要到後面坐坐？', 7);
-  toast('櫃台旁邊的門開了！', true);
+  if (place !== 'shop' || quick || blend > 0 || speaker || traveling) return;
+  if (S.invited(save)) {
+    unlockDoor(); sound.meow(true);
+    say('clerk', S.isRegular(save) ? '你是常客了，進來玩喵！' : '貴客，要不要到後面坐坐？', 7);
+    toast('櫃台旁邊的門開了！', true);
+  } else if (S.hintDue(save)) {
+    save.secret.hinted = true;
+    world.tease = 6; sound.door(); sound.crowd();
+    say('clerk', '沒、沒什麼聲音喵！', 5);
+    toast('櫃台旁的門後有歡呼聲……');
+    sync();
+  }
 }
 
 // ---------- 門後的娛樂室 ----------
 let traveling = false;
 function useDoor() {
+  if (S.invited(save)) { speaker = null; maybeInvite(); return; }
   if (!save.secret.open) {
     sound.deny(); sound.crowd();
-    say('clerk', '那裡非請勿入喵！', 3);
-    toast('門後好像有歡呼聲……');
+    say('clerk', '常客才能進去喵！', 4);
+    toast(`刮滿 ${S.REGULAR} 張就是常客（${save.stats.scratched}／${S.REGULAR}）`);
     return;
   }
   if (save.unpaid.length) { sound.deny(); toast('手上的票要先結帳喵！'); return; }
@@ -821,8 +831,8 @@ function onScratched(t: Ticket) {
 }
 function leaveDesk(viaEsc = false) {
   scratch.stop();
-  // 起身時面向店內
-  player.pos.x = -1.5; player.pos.z = 2.05; player.yaw = 0.25; player.pitch = -0.06;
+  // 起身時面向店內；門後有動靜時面向那扇門
+  player.pos.x = -1.5; player.pos.z = 2.05; player.yaw = S.invited(save) || S.hintDue(save) ? -0.52 : 0.25; player.pitch = -0.06;
   enterWalk(viaEsc);
   sync();
 }

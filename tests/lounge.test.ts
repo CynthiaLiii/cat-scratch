@@ -61,12 +61,11 @@ test('牌桌下注：扣款、入帳、紀錄都正確，沒玩完不能開新�
   assert.equal(S.isBroke(s), false, '牌還沒玩完，不算破產');
   assert.equal(S.playHand(s, 'double'), null, '錢不夠加倍');
 });
-test('祕密的門：要問過泡芙、摸過黑巧、聽小虎說溜嘴才能說破', () => {
+test('祕密的門：問過泡芙、摸過黑巧、聽小虎說溜嘴就能說破，不限順序', () => {
   const s = S.newSave();
-  assert.equal(S.petLoaf(s), false, '還沒問過門，黑巧不會說夢話');
-  S.askDoor(s); S.askDoor(s);
+  assert.ok(S.chatTiger(s), '第一次聊天就會說溜嘴'); S.petLoaf(s);
   assert.equal(S.knowsSecret(s), false);
-  assert.ok(S.petLoaf(s)); assert.ok(S.chatTiger(s));
+  S.askDoor(s); S.askDoor(s);
   assert.ok(S.knowsSecret(s));
   assert.equal(s.secret.open, false, '知道了還要跟泡芙說');
 });
@@ -78,6 +77,26 @@ test('祕密的門：現金到 20,000 會受邀，開過就不再關', () => {
   s.secret.open = true; s.money = 0;
   assert.equal(S.invited(s), false);
   assert.ok(s.secret.open);
+});
+test('祕密的門：刮到第 5 張提示一次，刮滿 10 張泡芙就開門', () => {
+  const s = S.newSave();
+  s.stats.scratched = 4;
+  assert.deepEqual([S.hintDue(s), S.invited(s)], [false, false]);
+  s.stats.scratched = 5;
+  assert.deepEqual([S.hintDue(s), S.invited(s)], [true, false]);
+  s.secret.hinted = true;
+  assert.equal(S.hintDue(s), false, '只提示一次');
+  s.stats.scratched = 9;
+  assert.equal(S.invited(s), false);
+  s.stats.scratched = 10; s.money = 0;
+  assert.ok(S.invited(s), '沒錢也能進去');
+  s.secret.open = true;
+  assert.deepEqual([S.hintDue(s), S.invited(s)], [false, false]);
+});
+test('v1.8.0 的存檔：線索和開過的門都留著，補上提示紀錄', () => {
+  const old = S.newSave() as any;
+  old.secret = { open: true, asked: 1, loaf: true, tiger: false };
+  assert.deepEqual(S.upgrade(old)!.secret, { open: true, asked: 1, loaf: true, tiger: false, hinted: false });
 });
 test('舊存檔沒有娛樂室的資料，會補上預設值', () => {
   const { secret, round: _, ...old } = S.newSave() as any;

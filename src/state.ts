@@ -43,7 +43,7 @@ export interface SaveData {
   achievements: string[];
   claimed: string[];
   stats: Stats;
-  settings: { odds: OddsMode; volume: number; sensitivity: number; night: boolean };
+  settings: { odds: OddsMode; volume: number; sensitivity: number; night: boolean; /** 走路速度的倍率 */ walk: number };
 }
 
 const newStats = (): Stats => ({
@@ -57,7 +57,7 @@ export function newSave(odds: OddsMode = 'fun'): SaveData {
     version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
     unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], achievements: [], claimed: [],
     stats: newStats(),
-    settings: { odds, volume: 0.6, sensitivity: 1, night: false },
+    settings: { odds, volume: 0.6, sensitivity: 1, night: false, walk: 1 },
   };
   restock(s);
   return s;
@@ -220,6 +220,8 @@ export function upgrade(d: any): SaveData | null {
     d.stats.jackpots -= d.toRedeem.filter((t: Ticket) => t.prize >= topPrize(t.price)).length;
     d.version = 4;
   }
+  // 後來才加的設定，舊存檔沒有就用預設值
+  if (d?.settings) d.settings.walk ??= 1;
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

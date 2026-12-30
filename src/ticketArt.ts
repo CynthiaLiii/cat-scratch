@@ -273,27 +273,29 @@ export function drawCover(c: Ctx, layout: Layout) {
 }
 
 /** 刮開一格後的即時標記：目前只有寶藏號碼需要圈起來 */
-export function markCell(c: Ctx, t: Ticket, cell: Cell) {
+export function markCell(c: Ctx, t: Ticket, cell: Cell): boolean {
   const g: Game = t.games[cell.game]!;
-  if (g.kind !== 'treasure' || cell.content.t !== 'num') return;
+  if (g.kind !== 'treasure' || cell.content.t !== 'num') return false;
   const i = g.board.indexOf(cell.content.v);
-  if (i < 0) return;
+  if (i < 0) return false;
   c.strokeStyle = '#e2342d'; c.lineWidth = 8;
   for (const b of [boardCells[i]!, cell]) { rr(c, inset(b, 3), 11); c.stroke(); }
+  return true;
 }
 
 /** 整個小遊戲刮完後，中獎的面板畫上紅框；stamp 是店員對完獎蓋的「中」字章 */
-export function drawWin(c: Ctx, t: Ticket, layout: Layout, game: number, stamp = false) {
+export function drawWin(c: Ctx, t: Ticket, layout: Layout, game: number, stamp = false): boolean {
   const g = t.games[game]!;
-  if (!payout(g)) return;
+  if (!payout(g)) return false;
   const b = g.kind === 'treasure' ? tableCells[TREASURE_TABLE.findIndex((e) => e.hits === treasureHits(g))]! : layout.panels.find((p) => p.game === game)!;
   c.save(); c.strokeStyle = '#e2342d'; c.lineWidth = 10; rr(c, inset(b, 2), 16); c.stroke();
-  if (!stamp) { c.restore(); return; }
+  if (!stamp) { c.restore(); return true; }
   const r = Math.min(32, b.h * 0.34);
   c.translate(b.x + b.w - r * 0.75, b.y + r * 0.45); c.rotate(0.2);
   c.fillStyle = '#e2342d'; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
   c.fillStyle = '#fff6d8'; c.font = `900 ${r * 1.12}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('中', 0, r * 0.08);
   c.restore();
+  return true;
 }
 
 /** 已刮開的票面（每張不同，用完要 dispose） */

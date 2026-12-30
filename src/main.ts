@@ -5,6 +5,7 @@ import { makePaw } from './cat.ts';
 import { MIN_PRICE, money, PRICES, PRODUCTS, returnRate, winLevel, winRate, type OddsMode, type Ticket } from './economy.ts';
 import { Player } from './player.ts';
 import { PrizeCheck } from './prizeCheck.ts';
+import * as Q from './quick.ts';
 import { ScratchView } from './scratch.ts';
 import * as S from './state.ts';
 import { openTicketTexture, ticketPreview, TICKET_ASPECT } from './ticketArt.ts';
@@ -33,7 +34,7 @@ const scratch = new ScratchView(world.desk, sound, onScratched);
 const prize = new PrizeCheck({ scan: onScan, count: onCount, result: onResult, done: onChecked });
 world.scene.add(prize.group);
 
-type Mode = 'title' | 'walk' | 'scratch' | 'check' | 'menu' | 'achv';
+type Mode = 'title' | 'walk' | 'scratch' | 'check' | 'menu' | 'achv' | 'pick' | 'sum';
 let mode: Mode = 'title';
 /** 0 = 走動視角，1 = 特寫視角（刮票桌或對獎櫃台） */
 let blend = 0;
@@ -46,6 +47,9 @@ let unlockedAt = -1e9;
 let lockWorked = false;
 let locked = false;
 let hovered: Interactable | null = null;
+/** 直接刮模式進行中；null 代表在店裡 */
+let quick: Q.QuickGame | null = null;
+const purse = () => quick ? quick.money : save.money;
 
 // ---------- 手上的票 ----------
 const held = new THREE.Group();
@@ -169,6 +173,8 @@ function renderMenu() {
   $('oddsNote').textContent = `中獎率 ${span((p) => winRate(o, p))}，平均回收 ${span((p) => returnRate(o, p))}。切換後，架上的票會全部換新。`;
   $<HTMLInputElement>('volume').value = String(save.settings.volume);
   $<HTMLInputElement>('sens').value = String(save.settings.sensitivity);
+  $<HTMLInputElement>('walk').value = String(save.settings.walk);
+  $('walkNow').textContent = `${save.settings.walk.toFixed(1)} 倍`;
 }
 
 function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
@@ -222,10 +228,18 @@ function setMode(m: Mode) {
   $('scratchbar').hidden = m !== 'scratch';
   $('checkbar').hidden = m !== 'check';
   $('achvPanel').hidden = m !== 'achv';
+  $('picker').hidden = m !== 'pick';
+  $('summary').hidden = m !== 'sum';
   $('hudBtns').hidden = m === 'check';
+  $('goQuick').hidden = m !== 'walk';
+  $('goShop').hidden = !quick;
+  $('openAchv').hidden = !!quick;
   if (m !== 'walk') touch.reset();
   if (m === 'scratch' || m === 'check') view = m;
-  document.body.classList.toggle('focus-mode', m === 'scratch' || m === 'check');
+  if (m === 'pick') view = 'scratch';
+  document.body.classList.toggle('focus-mode', m === 'scratch' || m === 'check' || !!quick);
+  // 手機刮票時字很小，把解析度調高一點
+  setSharpness();
   canvas.classList.toggle('scratching', m === 'scratch');
   if (m === 'menu') renderMenu();
   if (m === 'achv') renderAchievements();
@@ -412,21 +426,39 @@ function interact() {
 
 // ---------- 刮票 ----------
 function sit() {
-  scratch.start(save.toScratch[0]!);
+  openTicket(save.toScratch[0]!);
+}
+function openTicket(t: Ticket) {
+  scratch.start(t);
   setMode('scratch');
-  scratchFinger = -1;
+  scratchFinger = -1; pinch.clear();
   if (touching) {
     scratch.rest();
-    if (!hintedTurn && innerWidth < innerHeight) { hintedTurn = true; toast('手機橫過來，票會更大更好刮'); }
+    if (!hintedZoom) { hintedZoom = true; toast('兩指可以放大，或按「放大」跟著刮'); }
   }
   $('result').textContent = ''; $('result').className = '';
   updateScratchButtons();
 }
 function updateScratchButtons() {
-  $('revealAll').hidden = scratch.finished;
+  $('revealAll').hidden = $('zoom').hidden = scratch.finished;
+  updateZoom();
+  $('leaveText').textContent = quick ? '換面額' : '離開座位';
+  $('leave').hidden = !!quick && !scratch.finished;
+  if (quick) {
+    const price = scratch.ticket!.price, over = Q.quickOver(quick);
+    $('next').hidden = !scratch.finished || (!over && quick.money < price);
+    $('next').textContent = over ? '錢花完了，看結算' : `再刮一張 ${money(price)}`;
+    $('leave').hidden ||= over;
+    $('discard').hidden = true;
+    return;
+  }
   $('next').hidden = !scratch.finished || !save.toScratch.length;
   $('next').textContent = `刮下一張（剩 ${save.toScratch.length} 張）`;
   $('discard').hidden = !currentLoser();
+}
+function updateZoom() {
+  const on = scratch.guided || scratch.zoom > 1.05;
+  $('zoom').textContent = on ? '看整張' : '放大'; $('zoom').setAttribute('aria-pressed', String(on));
 }
 /** 桌上這張已刮完、沒中、而且還沒丟 */
 const currentLoser = () => scratch.finished ? save.losers.find((t) => t.serial === scratch.ticket?.serial) : undefined;
@@ -439,6 +471,7 @@ function discard() {
   sync(); updateScratchButtons();
 }
 function onScratched(t: Ticket) {
+  if (quick) { onQuickDone(t); return; }
   S.finishScratch(save);
   const level = winLevel(t.prize, t.price), r = $('result');
   if (level === 'none') { r.textContent = '沒中，真可惜！'; r.className = ''; sound.lose(); }
@@ -459,6 +492,88 @@ function leaveDesk(viaEsc = false) {
   sync();
 }
 
+// ---------- 直接刮 ----------
+function showQuick() {
+  if (!quick) return;
+  $('goal').textContent = `直接刮：已刮 ${quick.scratched} 張`;
+  Q.persistQuick(quick);
+}
+function enterQuick() {
+  if (mode !== 'walk' && mode !== 'title') return;
+  sound.unlock();
+  quick = Q.loadQuick();
+  shownMoney = quick.money;
+  showQuick();
+  // 上次付了錢還沒刮完的票，接著刮
+  if (quick.ticket) openTicket(quick.ticket); else if (Q.quickOver(quick)) openSummary(); else openPicker();
+}
+function openPicker() {
+  if (!quick) return;
+  scratch.stop();
+  setMode('pick');
+  $('pickTitle').textContent = quick.scratched ? '下一張刮哪一種？' : '想刮哪一種？';
+  $('settle').hidden = !quick.scratched;
+  $('pickList').replaceChildren(...PRICES.map((p) => {
+    const b = el('button', 'pick') as HTMLButtonElement;
+    b.disabled = quick!.money < p;
+    const pic = document.createElement('canvas'); pic.width = 350; pic.height = 250;
+    pic.getContext('2d')!.drawImage(ticketPreview(p).image as HTMLCanvasElement, 0, 0, 350, 250);
+    b.append(pic, el('b', '', money(p)), el('span', '', PRODUCTS[p]!.name));
+    b.onclick = () => buyQuick(p);
+    return b;
+  }));
+}
+function buyQuick(price: number) {
+  const t = quick && Q.buyQuick(quick, price, save.settings.odds);
+  if (!t) { sound.deny(); return; }
+  flash(-price); sound.paper(); showQuick();
+  openTicket(t);
+}
+function onQuickDone(t: Ticket) {
+  const prize = Q.settleQuick(quick!), level = winLevel(prize, t.price), r = $('result');
+  if (level === 'none') { r.textContent = '沒中，真可惜！'; r.className = ''; sound.lose(); }
+  else {
+    r.textContent = `中獎 ${money(prize)}！`; r.className = 'win';
+    flash(prize); sound.win(level); scratch.celebrate(t);
+    if (level === 'big' || level === 'jackpot') scratch.tremble(3);
+  }
+  showQuick(); updateScratchButtons();
+}
+function quickNext() {
+  if (!quick || mode !== 'scratch' || !scratch.finished) return;
+  if (Q.quickOver(quick)) openSummary();
+  else if (quick.money >= scratch.ticket!.price) buyQuick(scratch.ticket!.price);
+  else openPicker();
+}
+function openSummary() {
+  if (!quick) return;
+  const q = quick, net = q.money - Q.QUICK_MONEY;
+  scratch.stop();
+  setMode('sum');
+  $('sumTitle').textContent = Q.quickOver(q) ? '錢花完了，結算！' : '結算';
+  $('sumNet').textContent = net > 0 ? `帶走 ${money(q.money)}，賺了 ${money(net)}！` : net ? `剩下 ${money(q.money)}，花掉 ${money(-net)} 買開心。` : '不賺不賠，剛好打平。';
+  const rows: [string, string][] = [
+    ['刮了', `${q.scratched} 張`], ['中獎', `${q.winners} 張`],
+    ['買票總共', money(q.spent)], ['獎金總共', money(q.won)],
+    ['最大獎', q.best ? `${money(q.best.prize)}（${money(q.best.price)} 的票）` : '—'],
+    ['刮最多的', q.scratched ? money(PRICES.reduce((a, p) => (q.byPrice[p] ?? 0) > (q.byPrice[a] ?? 0) ? p : a, PRICES[0] as number)) : '—'],
+  ];
+  $('sumList').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
+}
+/** 結算後重新開始一輪 */
+function restartQuick() { quick = Q.newQuick(); shownMoney = quick.money; showQuick(); openPicker(); }
+function exitQuick(viaEsc = false) {
+  if (!quick) return;
+  // 看過結算才算結束這一輪，不然下次接著玩
+  if (mode === 'sum') quick = Q.newQuick();
+  Q.persistQuick(quick);
+  quick = null; shownMoney = save.money;
+  $('delta').classList.remove('show');
+  scratch.stop();
+  enterWalk(viaEsc);
+  sync();
+}
+
 // ---------- 觸控 ----------
 /** 目前用手指操作；接滑鼠的平板或觸控筆電會自動切換 */
 let touching = false;
@@ -475,12 +590,16 @@ const touch = new TouchWalk($('stick'), {
     sync();
   },
 });
+function setSharpness() {
+  const r = Math.min(devicePixelRatio, touching && mode !== 'scratch' ? 1.5 : 2);
+  if (renderer.getPixelRatio() !== r) renderer.setPixelRatio(r);
+}
 function setTouching(on: boolean) {
   touching = on;
   document.body.classList.toggle('touch', on);
   if (on && document.pointerLockElement) document.exitPointerLock();
   // 手機螢幕像素很密，稍微降低解析度換取流暢
-  renderer.setPixelRatio(Math.min(devicePixelRatio, on ? 1.5 : 2));
+  setSharpness();
   resize();
 }
 addEventListener('pointerdown', (e) => {
@@ -489,7 +608,22 @@ addEventListener('pointerdown', (e) => {
 }, true);
 /** 正在刮票的手指；其他手指不影響 */
 let scratchFinger = -1;
-let hintedTurn = false;
+let hintedZoom = false;
+/** 刮票時放在畫面上的手指；兩根以上就是縮放，不刮 */
+const pinch = new Map<number, { x: number; y: number }>();
+let pinching = false;
+function movePinch(e: PointerEvent) {
+  const f = pinch.get(e.pointerId);
+  if (!f) return;
+  const other = [...pinch].find(([id]) => id !== e.pointerId)?.[1];
+  if (other) {
+    const h = innerHeight, d0 = Math.hypot(f.x - other.x, f.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    const mx = (e.clientX + other.x) / 2, my = (e.clientY + other.y) / 2;
+    scratch.zoomBy(d1 / Math.max(20, d0), (mx - innerWidth / 2) / h, my / h - 0.5, (e.clientX - f.x) / 2 / h, (e.clientY - f.y) / 2 / h);
+    updateZoom();
+  }
+  f.x = e.clientX; f.y = e.clientY;
+}
 
 const toNdc = (x: number, y: number) => new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
 const ndc = (e: PointerEvent) => toNdc(e.clientX, e.clientY);
@@ -497,9 +631,16 @@ let dragging = false, dragDist = 0;
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   if (mode === 'scratch') {
-    if (touching && scratchFinger >= 0) return;
+    if (touching) {
+      if (pinch.size >= 2) return;
+      pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch.size === 2) { pinching = true; scratchFinger = -1; scratch.pointer('up', new THREE.Vector2(), camera); scratch.rest(); }
+      if (pinching || scratchFinger >= 0) return;
+    }
     scratchFinger = e.pointerId;
-    canvas.setPointerCapture(e.pointerId); scratch.pointer('down', ndc(e), camera);
+    scratch.pointer('down', ndc(e), camera);
+    // 滑鼠鎖定還沒完全解除時會丟錯；抓不到也不影響刮票
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* 沒抓到 */ }
     return;
   }
   if (mode === 'check') { prize.advance(); return; }
@@ -509,14 +650,30 @@ canvas.addEventListener('pointerdown', (e) => {
   else { dragging = true; dragDist = 0; }
 });
 addEventListener('pointermove', (e) => {
+  if (mode === 'scratch' && touching && pinching) { movePinch(e); return; }
+  if (pinch.has(e.pointerId)) pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (mode === 'scratch' && touching && e.pointerId !== scratchFinger) return;
-  if (mode === 'scratch') { for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) scratch.pointer('move', ndc(c), camera); return; }
+  if (mode === 'scratch') {
+    // 按下的事件萬一漏掉，只要左鍵還按著就照樣能刮
+    if (!touching && (e.buttons & 1) && !scratch.pressed && e.target === canvas) scratch.pointer('down', ndc(e), camera);
+    for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) scratch.pointer('move', ndc(c), camera);
+    return;
+  }
   if (mode !== 'walk') return;
   if (touching) { touch.move(e); return; }
   if (document.pointerLockElement) player.look(e.movementX, e.movementY);
   else if (dragging) { dragDist += Math.hypot(e.movementX, e.movementY); player.look(-e.movementX * 1.6, -e.movementY * 1.6); }
 });
+canvas.addEventListener('wheel', (e) => {
+  if (mode !== 'scratch') return;
+  e.preventDefault();
+  scratch.zoomBy(Math.exp(-THREE.MathUtils.clamp(e.deltaY, -120, 120) * 0.002), (e.clientX - innerWidth / 2) / innerHeight, e.clientY / innerHeight - 0.5);
+  updateZoom();
+}, { passive: false });
 function liftScratch(e: PointerEvent) {
+  // 縮放完要全部手指離開才能再刮，免得誤刮
+  pinch.delete(e.pointerId);
+  if (!pinch.size) pinching = false;
   if (touching && e.pointerId !== scratchFinger) return;
   scratchFinger = -1;
   scratch.pointer('up', new THREE.Vector2(), camera);
@@ -534,7 +691,12 @@ const release = (e: PointerEvent) => {
 addEventListener('pointerup', release);
 addEventListener('pointercancel', (e) => { dragging = false; liftScratch(e); touch.up(e, true); });
 document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement) { player.dragLook = false; lockWorked = locked = true; return; }
+  if (document.pointerLockElement) {
+    player.dragLook = false; lockWorked = locked = true;
+    // 鎖定太晚才生效、人已經坐下了：馬上放開，否則游標不會動
+    if (mode !== 'walk' && mode !== 'check') document.exitPointerLock();
+    return;
+  }
   // 瀏覽器拒絕鎖定時也會送出這個事件；沒有真的鎖定過，就不是玩家按 Esc
   if (!locked) { lockFailed(); return; }
   locked = false;
@@ -551,12 +713,19 @@ addEventListener('keydown', (e) => {
   if (e.repeat || inField) return;
   if (e.code === 'Escape') {
     if (performance.now() - unlockedAt < 300) return;
-    if (mode === 'scratch') leaveDesk(true);
+    if (quick) { if (mode === 'scratch' && scratch.finished) { if (Q.quickOver(quick)) openSummary(); else openPicker(); } else exitQuick(true); }
+    else if (mode === 'scratch') leaveDesk(true);
     else if (mode === 'check') finishCheck();
     else if (mode === 'achv') closeAchievements(true);
     else if (mode === 'menu') enterWalk(true);
     else if (mode === 'walk') setMode('menu');
-  } else if (e.code === 'KeyC') {
+  } else if (mode === 'pick') {
+    const p = PRICES[+e.key - 1];
+    if (p) buyQuick(p);
+  } else if (quick) {
+    if (e.code === 'KeyE') quickNext();
+  } else if (e.code === 'KeyF' && mode === 'walk') enterQuick();
+  else if (e.code === 'KeyC') {
     if (mode === 'achv') closeAchievements(); else openAchievements();
   } else if (mode === 'check') {
     if (e.code === 'KeyE') prize.advance();
@@ -584,13 +753,22 @@ $('closeAchv').onclick = () => closeAchievements();
 $('claimAll').onclick = () => collect(claimable(save).map((a) => a.id));
 $('discard').onclick = discard;
 $('revealAll').onclick = () => scratch.revealAll();
-$('next').onclick = () => sit();
-$('leave').onclick = () => leaveDesk();
+$('zoom').onclick = () => { scratch.setGuided(!(scratch.guided || scratch.zoom > 1.05)); updateZoom(); };
+$('next').onclick = () => { if (quick) quickNext(); else sit(); };
+$('leave').onclick = () => { if (quick) openPicker(); else leaveDesk(); };
+$('startQuick').onclick = $('goQuick').onclick = enterQuick;
+$('goShop').onclick = $('sumBack').onclick = () => exitQuick();
+$('settle').onclick = openSummary;
+$('again').onclick = restartQuick;
 const odds = $<HTMLSelectElement>('odds');
 odds.append(new Option('歡樂機率', 'fun'), new Option('真實機率', 'real'));
 odds.onchange = () => { S.setOdds(save, odds.value as OddsMode); sync(); renderMenu(); };
 $<HTMLInputElement>('volume').oninput = (e) => { save.settings.volume = +(e.target as HTMLInputElement).value; sound.setVolume(save.settings.volume); S.persist(save); };
 $<HTMLInputElement>('sens').oninput = (e) => { save.settings.sensitivity = player.sensitivity = +(e.target as HTMLInputElement).value; S.persist(save); };
+$<HTMLInputElement>('walk').oninput = (e) => {
+  save.settings.walk = player.pace = +(e.target as HTMLInputElement).value;
+  $('walkNow').textContent = `${save.settings.walk.toFixed(1)} 倍`; S.persist(save);
+};
 $('reset').onclick = () => {
   if (!confirm('要清除目前的金額、紀錄與成就，重新開始嗎？')) return;
   const settings = save.settings;
@@ -619,7 +797,7 @@ function frame(now?: number) {
   clock += dt;
   if (mode === 'walk') player.update(dt, world.blocks);
   if (mode === 'title') player.yaw = Math.sin(clock * 0.25) * 0.25;
-  blend = THREE.MathUtils.clamp(blend + (mode === 'scratch' || mode === 'check' || (mode === 'achv' && achvBack === 'scratch') ? dt : -dt) * 1.7, 0, 1);
+  blend = THREE.MathUtils.clamp(blend + (mode === 'scratch' || mode === 'check' || quick || (mode === 'achv' && achvBack === 'scratch') ? dt : -dt) * 1.7, 0, 1);
 
   const k = blend * blend * (3 - 2 * blend);
   walkQ.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
@@ -655,8 +833,9 @@ function frame(now?: number) {
   updateSpeech();
   if (mode === 'walk') updateHover();
 
-  shownMoney += (save.money - shownMoney) * Math.min(1, dt * 9);
-  if (Math.abs(save.money - shownMoney) < 1) shownMoney = save.money;
+  const cash = purse();
+  shownMoney += (cash - shownMoney) * Math.min(1, dt * 9);
+  if (Math.abs(cash - shownMoney) < 1) shownMoney = cash;
   const label = money(Math.round(shownMoney));
   if ($('money').textContent !== label) $('money').textContent = label;
   renderer.render(world.scene, camera);
@@ -665,8 +844,9 @@ function frame(now?: number) {
 setTouching(matchMedia('(pointer: coarse)').matches);
 sound.setVolume(save.settings.volume);
 player.sensitivity = save.settings.sensitivity;
+player.pace = save.settings.walk;
 sync();
 setMode('title');
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { __game: { get save() { return save; }, set save(v) { save = v; sync(); }, player, world, scratch, prize, camera, renderer, sync, frame, get mode() { return mode; } } });
+if (import.meta.env.DEV) Object.assign(window, { __game: { get save() { return save; }, set save(v) { save = v; sync(); }, player, world, scratch, prize, camera, renderer, sync, frame, get mode() { return mode; }, get quick() { return quick; } } });

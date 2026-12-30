@@ -47,11 +47,17 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'spend', group: '財富', name: '老主顧', desc: '累計買票花費 1 萬元', goal: 10_000, reward: 500, cash: true, value: (s) => s.stats.spent },
   { id: 'cashout', group: '財富', name: '兌獎常客', desc: '累計兌獎 2 萬元', goal: 20_000, reward: 1_000, cash: true, value: (s) => s.stats.won },
 
-  { id: 'greet', group: '店裡的日常', name: '麻糬的朋友', desc: '跟店員麻糬打招呼 5 次', goal: 5, reward: 100, value: (s) => s.stats.greeted },
-  { id: 'chat', group: '店裡的日常', name: '街坊鄰居', desc: '跟虎斑貓聊天 5 次', goal: 5, reward: 100, value: (s) => s.stats.chatted },
-  { id: 'pet', group: '店裡的日常', name: '別吵我睡覺', desc: '摸睡著的黑貓 10 次', goal: 10, reward: 200, value: (s) => s.stats.petted },
+  { id: 'lounge', group: '門後的世界', name: '非請勿入', desc: '走進店員旁邊的那扇門', goal: 1, reward: 300, value: (s) => s.stats.visits },
+  { id: 'hands20', group: '門後的世界', name: '牌桌常客', desc: '玩 20 把 21 點', goal: 20, reward: 500, value: (s) => s.stats.hands },
+  { id: 'hands3', group: '門後的世界', name: '氣勢如虹', desc: '21 點連贏 3 把', goal: 3, reward: 800, value: (s) => s.stats.bestHandStreak },
+  { id: 'natural', group: '門後的世界', name: '天生好牌', desc: '拿到一次 Blackjack', goal: 1, reward: 500, value: (s) => s.stats.blackjacks },
+  { id: 'highroller', group: '門後的世界', name: '大手筆', desc: '一把押 1 萬元以上', goal: 10_000, reward: 1_000, cash: true, value: (s) => s.stats.maxBet },
+
+  { id: 'greet', group: '店裡的日常', name: '泡芙的朋友', desc: '跟店員泡芙打招呼 5 次', goal: 5, reward: 100, value: (s) => s.stats.greeted },
+  { id: 'chat', group: '店裡的日常', name: '街坊鄰居', desc: '跟小虎聊天 5 次', goal: 5, reward: 100, value: (s) => s.stats.chatted },
+  { id: 'pet', group: '店裡的日常', name: '別吵我睡覺', desc: '摸睡著的黑巧 10 次', goal: 10, reward: 200, value: (s) => s.stats.petted },
   { id: 'trash', group: '店裡的日常', name: '整潔好貓', desc: '把 10 張沒中的票丟進垃圾桶', goal: 10, reward: 200, value: (s) => s.stats.trashed },
-  { id: 'return', group: '店裡的日常', name: '下次會更好', desc: '把 10 張沒中的票還給麻糬', goal: 10, reward: 200, value: (s) => s.stats.returned },
+  { id: 'return', group: '店裡的日常', name: '下次會更好', desc: '把 10 張沒中的票還給泡芙', goal: 10, reward: 200, value: (s) => s.stats.returned },
   { id: 'work', group: '店裡的日常', name: '腳踏實地', desc: '打工回收 6 個空罐', goal: 6, reward: 100, value: (s) => s.stats.recycled },
   { id: 'work2', group: '店裡的日常', name: '環保尖兵', desc: '累計回收 30 個空罐', goal: 30, reward: 500, value: (s) => s.stats.recycled },
 ];

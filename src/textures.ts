@@ -17,7 +17,7 @@ export function canvasTexture(w: number, h: number, draw: (c: Ctx, w: number, h:
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** 半透明的大筆觸，做出手繪感 */
-function strokes(c: Ctx, w: number, h: number, n: number, colors: string[], alpha = 0.1) {
+export function strokes(c: Ctx, w: number, h: number, n: number, colors: string[], alpha = 0.1) {
   c.save();
   c.lineCap = 'round';
   for (let i = 0; i < n; i++) {
@@ -128,6 +128,60 @@ export const posterTexture = (kind: 'rule' | 'fish' | 'lucky') => canvasTexture(
     c.fillStyle = '#b54a2c'; pawPath(c, w / 2, 310, 120);
     c.fillStyle = '#fff3d6'; c.font = `900 74px ${FONT}`; c.fillText('喵氣旺旺', w / 2, 600);
   }
+});
+
+// ---------- 娛樂室 ----------
+export const velvetTexture = () => canvasTexture(512, 512, (c, w, h) => {
+  c.fillStyle = '#7c3140'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#92404c'; for (let i = 0; i < 4; i += 2) c.fillRect((i * w) / 4, 0, w / 4, h);
+  c.fillStyle = 'rgba(240,189,85,.5)';
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) pawPath(c, x * 128 + 64, y * 128 + (x % 2 ? 96 : 32), 19);
+  strokes(c, w, h, 150, ['#c06a6c', '#4d1c2a'], 0.14);
+});
+export const carpetTexture = () => canvasTexture(512, 512, (c, w, h) => {
+  c.fillStyle = '#2f4a5c'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = '#d9a44a'; c.lineWidth = 12;
+  for (const [x, y] of [[0, 0], [w, 0], [0, h], [w, h], [w / 2, h / 2]] as const) { c.beginPath(); c.moveTo(x, y - 170); c.lineTo(x + 170, y); c.lineTo(x, y + 170); c.lineTo(x - 170, y); c.closePath(); c.fillStyle = '#8d3a45'; c.fill(); c.stroke(); c.fillStyle = '#e9c98a'; pawPath(c, x, y, 52); }
+  strokes(c, w, h, 220, ['#ffffff', '#16222e'], 0.1);
+});
+export const curtainTexture = () => canvasTexture(256, 512, (c, w, h) => {
+  const g = c.createLinearGradient(0, 0, w, 0);
+  for (let i = 0; i <= 4; i++) { g.addColorStop(i / 4, '#7d2130'); if (i < 4) g.addColorStop((i + 0.5) / 4, '#c5414a'); }
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#e0aa45'; c.fillRect(0, h - 34, w, 20);
+  strokes(c, w, h, 60, ['#ff9a8a', '#4d0f1c'], 0.12);
+});
+/** 小狗剪影：海報與招牌用 */
+function dogPath(c: Ctx, x: number, y: number, s: number) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = c.fillStyle;
+  c.beginPath(); c.ellipse(0, 0, 0.72, 0.27, -0.08, 0, 7); c.fill();
+  c.beginPath(); c.ellipse(0.78, -0.42, 0.27, 0.22, 0.2, 0, 7); c.fill(); c.beginPath(); c.ellipse(1.04, -0.33, 0.18, 0.1, 0.2, 0, 7); c.fill();
+  c.beginPath(); c.ellipse(0.55, -0.45, 0.2, 0.09, 0.5, 0, 7); c.fill();
+  c.lineWidth = 0.27; c.beginPath(); c.moveTo(0.5, -0.12); c.lineTo(0.74, -0.38); c.stroke();
+  c.lineWidth = 0.13; for (const [a, b, d, e, f, g] of [[0.48, 0.12, 0.85, 0.3, 1.12, 0.22], [0.4, 0.15, 0.62, 0.48, 0.9, 0.54], [-0.5, 0.1, -0.82, 0.32, -1.1, 0.3], [-0.42, 0.14, -0.5, 0.5, -0.82, 0.6]] as const) { c.beginPath(); c.moveTo(a, b); c.quadraticCurveTo(d, e, f, g); c.stroke(); }
+  c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.66, -0.06); c.quadraticCurveTo(-1, -0.12, -1.12, -0.42); c.stroke();
+  c.restore();
+}
+export const trackSign = () => canvasTexture(1600, 200, (c, w, h) => {
+  c.fillStyle = '#23423f'; c.fillRect(0, 0, w, h); strokes(c, w, h, 60, ['#3f7a72', '#122624'], 0.3);
+  c.fillStyle = '#ffe7a8'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 140px ${FONT}`; c.fillText('賽 狗 場', w / 2, h / 2 + 6);
+  c.fillStyle = '#f0bd55'; dogPath(c, 260, 105, 105); dogPath(c, w - 290, 105, 105);
+});
+export const loungePoster = (kind: 'race' | 'cards') => canvasTexture(512, 700, (c, w, h) => {
+  c.fillStyle = kind === 'race' ? '#d98a35' : '#2b5f60'; c.fillRect(0, 0, w, h); strokes(c, w, h, 80, ['#ffffff', '#3a1c14'], 0.12);
+  c.textAlign = 'center'; c.fillStyle = '#fff3d6';
+  if (kind === 'race') {
+    c.beginPath(); c.arc(w / 2, 330, 175, 0, 7); c.fill(); c.fillStyle = '#5b3020'; dogPath(c, w / 2 - 5, 345, 130);
+    c.fillStyle = '#fff3d6'; c.font = `900 72px ${FONT}`; c.fillText('衝啊小狗', w / 2, 115); c.font = `900 56px ${FONT}`; c.fillText('即將開跑', w / 2, 620);
+  } else {
+    for (const [s, x, r, color] of [['A', 190, -0.2, '#33241f'], ['J', 325, 0.16, '#c9402c']] as const) { c.save(); c.translate(x, 330); c.rotate(r); c.fillStyle = '#fff8e6'; c.beginPath(); c.roundRect(-95, -135, 190, 270, 20); c.fill(); c.fillStyle = color; c.font = `900 170px ${FONT}`; c.fillText(s, 0, 62); c.restore(); }
+    c.fillStyle = '#fff3d6'; c.font = `900 100px ${FONT}`; c.fillText('21 點', w / 2, 125); c.font = `900 50px ${FONT}`; c.fillText('見好就收喵', w / 2, 610);
+  }
+});
+/** 門後透出來的光 */
+export const glowTexture = () => canvasTexture(256, 512, (c, w, h) => {
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#a5523a'); g.addColorStop(0.55, '#f0a850'); g.addColorStop(1, '#ffe2a0');
+  c.fillStyle = g; c.fillRect(0, 0, w, h); strokes(c, w, h, 50, ['#fff3c8', '#c9503a'], 0.2);
 });
 
 /** 窗外景色：白天是海島，晚上是星空 */

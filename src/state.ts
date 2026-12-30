@@ -1,5 +1,6 @@
 /** 遊戲狀態與規則：買票、刮票、兌獎、打工、成就、存檔。 */
 import { createTicket, MIN_PRICE, type OddsMode, PRICES, type Ticket, topPrize } from './economy.ts';
+import * as B from './blackjack.ts';
 
 export const START_MONEY = 5_000;
 export const SLOTS_PER_RACK = 12;
@@ -9,6 +10,8 @@ export const slotPrice = (slot: number) => PRICES[Math.floor(slot / SLOTS_PER_RA
 export const HAND_LIMIT = 5;
 export const CANS_PER_SHIFT = 6;
 export const CAN_REWARD = 25;
+/** 身上有這麼多錢，泡芙會主動邀你到門後 */
+export const VIP_MONEY = 20_000;
 const SAVE_KEY = 'cat-scratch-save';
 
 export interface Stats {
@@ -21,6 +24,8 @@ export interface Stats {
   winStreak: number; bestWinStreak: number; loseStreak: number; bestLoseStreak: number;
   nightScratched: number; maxMoney: number; rewards: number;
   trashed: number; returned: number; greeted: number; chatted: number; petted: number;
+  /** 娛樂室：進門次數、21 點把數、贏的把數、連贏、Blackjack 次數、單把最高下注 */
+  visits: number; hands: number; handWins: number; handStreak: number; bestHandStreak: number; blackjacks: number; maxBet: number;
 }
 
 export interface SaveData {
@@ -39,6 +44,10 @@ export interface SaveData {
   cansInBag: number;
   /** 本輪打工還在地上的罐子編號 */
   cansOnFloor: number[];
+  /** 店員旁邊那扇門：open 是可以進去；asked 是問過泡芙幾次；另外兩個是聽過的線索 */
+  secret: { open: boolean; asked: number; loaf: boolean; tiger: boolean };
+  /** 還沒玩完的一把 21 點，注金已經付了 */
+  round: B.Round | null;
   /** 已達成、已領獎的成就編號 */
   achievements: string[];
   claimed: string[];
@@ -50,12 +59,16 @@ const newStats = (): Stats => ({
   spent: 0, won: 0, best: 0, bought: 0, scratched: 0, winners: 0, recycled: 0, byPrice: {}, jackpots: 0,
   bestRatio: 0, winStreak: 0, bestWinStreak: 0, loseStreak: 0, bestLoseStreak: 0, nightScratched: 0, maxMoney: START_MONEY, rewards: 0,
   trashed: 0, returned: 0, greeted: 0, chatted: 0, petted: 0,
+  visits: 0, hands: 0, handWins: 0, handStreak: 0, bestHandStreak: 0, blackjacks: 0, maxBet: 0,
 });
+
+const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: false, tiger: false });
 
 export function newSave(odds: OddsMode = 'fun'): SaveData {
   const s: SaveData = {
     version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
     unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], achievements: [], claimed: [],
+    secret: newSecret(), round: null,
     stats: newStats(),
     settings: { odds, volume: 0.6, sensitivity: 1, night: false, walk: 1 },
   };
@@ -162,7 +175,7 @@ export function dropLosers(s: SaveData, where: 'trashed' | 'returned', only?: Ti
 
 /** 買不起票，手上也沒有能刮或能兌的票 */
 export const isBroke = (s: SaveData) =>
-  s.money < MIN_PRICE && !s.toScratch.length && !s.toRedeem.length;
+  s.money < MIN_PRICE && !s.toScratch.length && !s.toRedeem.length && !s.round;
 
 export const isWorking = (s: SaveData) => s.cansOnFloor.length > 0 || s.cansInBag > 0;
 
@@ -186,14 +199,64 @@ export function recycle(s: SaveData): number {
   return n * CAN_REWARD;
 }
 
+// ---------- 店員旁邊的門 ----------
+export function askDoor(s: SaveData): number { return ++s.secret.asked; }
+/** 摸黑巧，回傳會不會說夢話 */
+export function petLoaf(s: SaveData): boolean {
+  s.stats.petted++;
+  if (!s.secret.asked) return false;
+  return (s.secret.loaf = true);
+}
+/** 跟小虎聊天，回傳會不會說溜嘴 */
+export function chatTiger(s: SaveData): boolean {
+  s.stats.chatted++;
+  if (!s.secret.asked) return false;
+  return (s.secret.tiger = true);
+}
+/** 線索都湊齊，可以跟泡芙說破了 */
+export const knowsSecret = (s: SaveData) => s.secret.asked >= 2 && s.secret.loaf && s.secret.tiger;
+export const invited = (s: SaveData) => !s.secret.open && s.money >= VIP_MONEY;
+
+// ---------- 21 點 ----------
+/** 付注金、發牌；不能下注時回傳 null */
+export function placeBet(s: SaveData, table: number, bet: number): B.Round | null {
+  if (s.round || !(B.TABLES[table]!.bets as readonly number[]).includes(bet) || s.money < bet) return null;
+  s.money -= bet;
+  const r = (s.round = B.deal(table, bet));
+  s.stats.maxBet = Math.max(s.stats.maxBet, bet);
+  if (r.result) closeHand(s, r);
+  return r;
+}
+export function playHand(s: SaveData, act: 'hit' | 'stand' | 'double'): B.Round | null {
+  const r = s.round;
+  if (!r) return null;
+  if (act === 'double') {
+    if (!B.canDouble(r) || s.money < r.bet) return null;
+    s.money -= r.bet;
+    B.double(r);
+    s.stats.maxBet = Math.max(s.stats.maxBet, r.bet);
+  } else B[act](r);
+  if (r.result) closeHand(s, r);
+  return r;
+}
+function closeHand(s: SaveData, r: B.Round) {
+  const st = s.stats;
+  s.round = null; s.money += r.payout;
+  st.hands++;
+  if (r.result === 'blackjack') st.blackjacks++;
+  if (r.payout > r.bet) { st.handWins++; st.bestHandStreak = Math.max(st.bestHandStreak, ++st.handStreak); }
+  // 平手不中斷連贏
+  else if (r.payout < r.bet) st.handStreak = 0;
+}
 
 export function objective(s: SaveData): string {
+  if (s.round) return '娛樂室有一把 21 點還沒玩完';
   if (s.cansInBag && !s.cansOnFloor.length) return '把罐子拿到門邊的回收桶換錢';
   if (s.cansOnFloor.length && s.money < MIN_PRICE) return `打工中：撿起地上的空罐（剩 ${s.cansOnFloor.length} 個）`;
   if (s.unpaid.length) return `到櫃台結帳（${s.unpaid.length} 張）`;
   if (s.toScratch.length) return '到窗邊的桌子坐下來刮';
-  if (s.toRedeem.length) return '好像中了！拿去請麻糬對獎';
-  if (s.losers.length) return '沒中的票可以丟桌邊的垃圾桶，或還給麻糬';
+  if (s.toRedeem.length) return '好像中了！拿去請泡芙對獎';
+  if (s.losers.length) return '沒中的票可以丟桌邊的垃圾桶，或還給泡芙';
   return '到兩側的架上挑刮刮樂';
 }
 
@@ -222,6 +285,7 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret ??= newSecret(); d.round ??= null; }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

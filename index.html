@@ -41,6 +41,24 @@
       <button id="leave"><span id="leaveText">離開座位</span><span class="kb">（Esc）</span></button>
     </div>
   </div>
+  <div id="talk" class="bubblebar" hidden>
+    <b class="who">泡芙</b>
+    <p id="talkText" role="status"></p>
+    <div id="talkList"></div>
+  </div>
+  <div id="tablebar" hidden>
+    <div id="handInfo"></div>
+    <div id="handResult" role="status"></div>
+    <div id="chips" class="row center"></div>
+    <div class="row center">
+      <button id="dealBtn" class="primary">發牌</button>
+      <button id="hitBtn" class="primary">要牌<kbd class="kb">H</kbd></button>
+      <button id="standBtn">停牌<kbd class="kb">S</kbd></button>
+      <button id="doubleBtn">加倍<kbd class="kb">D</kbd></button>
+      <button id="leaveTable">離開牌桌<span class="kb">（Esc）</span></button>
+    </div>
+  </div>
+  <div id="fade" aria-hidden="true"></div>
   <div id="picker" hidden>
     <h2 id="pickTitle">想刮哪一種？</h2>
     <div id="pickList"></div>
@@ -59,7 +77,7 @@
   </div>
   <div id="menu" class="overlay" hidden>
     <div class="card">
-      <div class="head"><h2>選單</h2><div class="row"><button id="menuAchv">成就</button><button id="resume" class="primary">回到店裡</button></div></div>
+      <div class="head"><h2>選單</h2><div class="row"><button id="menuAchv">成就</button><button id="resume" class="primary">繼續</button></div></div>
       <div class="cols">
         <section>
           <h3>設定</h3>

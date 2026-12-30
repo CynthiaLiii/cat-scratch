@@ -1,15 +1,17 @@
 /** 店裡的貓與玩家的貓掌（立體），以及票面上的平面貓頭。 */
 import * as THREE from 'three';
-import { crayonize, crayonMesh, type CrayonMesh } from './crayon.ts';
+import { COAT, crayonize, crayonMesh, type CrayonMesh } from './crayon.ts';
 import { blend, ellipsoid, limb, rope, sculpt, type Sdf } from './sculpt.ts';
 import { pawPath } from './textures.ts';
 
 type Ctx = CanvasRenderingContext2D;
 export type Coat = 'siamese' | 'tabby' | 'black';
+/** 立體貓咪的花色 */
+export type Fur = Exclude<keyof typeof COAT, 'plain'>;
 
 const LOOK = {
   siamese: { fur: '#f6ead9', dark: '#54403a', edge: '#e6d3bf', ring: '#fff6e6', pupil: '#2c211f' },
-  tabby: { fur: '#a9744a', dark: '#54331f', edge: '#6b452c', ring: '#fffaf0', pupil: '#1c1412' },
+  tabby: { fur: '#d98a48', dark: '#73381a', edge: '#6b452c', ring: '#fffaf0', pupil: '#1c1412' },
   black: { fur: '#17151a', dark: '#17151a', edge: '#17151a', ring: '#fbefd8', pupil: '#17151a' },
 } as const;
 
@@ -63,11 +65,11 @@ export function drawHead(c: Ctx, coat: Coat, x: number, y: number, s: number) {
       earPath(c, x, y + 0.06 * s, s * 0.95, d); c.fillStyle = '#a58474'; c.fill();
     }
   } else if (coat === 'tabby') {
-    for (const d of [-1, 1]) { earPath(c, x, y, s, d); c.fillStyle = '#d99c80'; c.fill(); }
+    for (const d of [-1, 1]) { earPath(c, x, y, s, d); c.fillStyle = '#efb596'; c.fill(); }
     c.fillStyle = k.dark;
     for (const d of [-0.2, 0, 0.2]) stripe(c, x + d * s, y - 0.56 * s, x + d * 0.8 * s, y - (d ? 0.24 : 0.16) * s, s * 0.11);
     for (const d of [-1, 1]) for (const e of [0.1, 0.42]) stripe(c, x + d * 1.02 * s, y + e * s, x + d * 0.66 * s, y + (e + 0.03) * s, s * 0.15);
-    glow(c, x, y + 0.92 * s, s * 0.42, '#e3c193', 0.5);
+    glow(c, x, y + 0.92 * s, s * 0.42, '#f7dcae', 0.5);
     c.fillStyle = k.dark; c.beginPath(); c.ellipse(x, y + 0.46 * s, s * 0.055, s * 0.04, 0, 0, 7); c.fill();
   }
   c.restore();
@@ -115,7 +117,7 @@ const loafGeometry = lazy(() => sculpt(seated(blend(0.3, ellipsoid([0, 0.62, 0],
 class Head {
   readonly group = new THREE.Group();
   private mesh: CrayonMesh;
-  constructor(coat: Coat, scale: number, raise: number) {
+  constructor(coat: Fur, scale: number, raise: number) {
     this.mesh = crayonMesh(headGeometry(), { coat, part: 'head', scale });
     this.mesh.position.y = raise * scale;
     this.group.add(this.mesh);
@@ -153,7 +155,7 @@ export class SittingCat {
   reading = false;
   private static readonly U = 0.29;
 
-  constructor(coat: Coat, opt: { clerk?: boolean } = {}) {
+  constructor(coat: Fur, opt: { clerk?: boolean; scarf?: string } = {}) {
     const U = SittingCat.U;
     this.body.add(crayonMesh(opt.clerk ? clerkBody() : sitBody(), { coat, part: 'body', scale: U }));
     // 轉動軸在脖子，頭才會自然地歪
@@ -162,7 +164,7 @@ export class SittingCat {
     this.tail = crayonMesh(tailGeometry(), { coat, part: 'tail', scale: U });
     this.tail.position.set(0.55 * U, 0.24 * U, -0.72 * U);
     if (opt.clerk) {
-      this.body.add(crayonMesh(scarf(), { coat: 'plain', color: '#2f8175', scale: U, fuzz: 0.004 }));
+      this.body.add(crayonMesh(scarf(), { coat: 'plain', color: opt.scarf ?? '#2f8175', scale: U, fuzz: 0.004 }));
       const bell = crayonMesh(new THREE.SphereGeometry(0.17, 20, 14), { coat: 'plain', color: '#efb947', scale: U, fuzz: 0.003 });
       bell.position.set(0, 1.86 * U, 0.8 * U);
       this.body.add(bell);
@@ -243,15 +245,15 @@ export class SittingCat {
   }
 }
 
-/** 窩成一團睡覺的黑貓 */
+/** 窩成一團睡覺的黑貓「黑巧」 */
 export class LoafCat {
   readonly root = new THREE.Group();
-  private head = new Head('black', 0.105, 0.6);
+  private head = new Head('choco', 0.105, 0.6);
   private body: CrayonMesh;
   private time = 0;
   private awake = 0;
   constructor() {
-    this.body = crayonMesh(loafGeometry(), { coat: 'black', part: 'body', scale: 0.115 });
+    this.body = crayonMesh(loafGeometry(), { coat: 'choco', part: 'body', scale: 0.115 });
     this.head.group.position.set(0.115, 0.075, 0.05); this.head.group.rotation.y = 0.12;
     this.root.add(this.body, this.head.group);
   }

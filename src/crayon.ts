@@ -28,7 +28,8 @@ export function crayonize(c: Ctx, w: number, h: number, scale = 1, grain = 0.09)
   return out;
 }
 
-export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3 } as const;
+/** puff：泡芙；choco：黑巧；其餘三種是娛樂室的荷官 */
+export const COAT = { siamese: 0, tabby: 1, black: 2, plain: 3, puff: 4, choco: 5, calico: 6, tuxedo: 7, gray: 8 } as const;
 export const PART = { head: 0, body: 1, tail: 2, arm: 3, paw: 4, other: 5 } as const;
 
 /** 所有角色共用的色調（白天／夜晚），直接是螢幕顯示的顏色 */
@@ -66,8 +67,10 @@ varying vec3 vP, vN, vW, vV;
 varying float vShell;
 ${NOISE}
 const vec3 CREAM = vec3(.968, .922, .855), COCOA = vec3(.325, .247, .223), LILAC = vec3(.655, .525, .463);
-const vec3 BROWN = vec3(.675, .467, .302), BARK = vec3(.325, .2, .125), SAND = vec3(.9, .77, .59), EAR = vec3(.87, .63, .52);
-const vec3 INK = vec3(.095, .086, .108);
+const vec3 BROWN = vec3(.87, .54, .27), BARK = vec3(.45, .22, .1), SAND = vec3(.98, .87, .69), EAR = vec3(.87, .63, .52);
+const vec3 INK = vec3(.095, .086, .108), CHOCO = vec3(.165, .1, .078);
+const vec3 MILK = vec3(.985, .945, .87), CARAMEL = vec3(.8, .5, .24), TOAST = vec3(.9, .66, .37), BLUSH = vec3(.96, .68, .58);
+const vec3 SNOW = vec3(.97, .945, .91), GINGER = vec3(.88, .53, .26), SOOT = vec3(.2, .165, .165), SLATE = vec3(.47, .53, .62), MIST = vec3(.7, .75, .81);
 float band(float v, float c, float w) { return 1. - smoothstep(w * .8, w, abs(v - c)); }
 float inEar(vec3 q, float grow) {
   float h = (q.y - .4) / .5;
@@ -79,6 +82,50 @@ vec3 coat(vec3 q) {
   if (uCoat == ${COAT.black}) {
     if (uPart == ${PART.paw}) return mix(INK, vec3(.36, .335, .375), band(ax, .34, .06) * step(-1.15, q.y) * step(q.y, -.12) * step(.3, q.z));
     return INK;
+  }
+  bool head = uPart == ${PART.head};
+  if (uCoat == ${COAT.choco}) return CHOCO;
+  if (uCoat == ${COAT.puff}) {
+    // 頭頂和耳朵像烤過的泡芙皮，往下是奶油
+    if (head) {
+      vec3 c = mix(MILK, TOAST, smoothstep(.1, .22, q.y + ax * .16 + sin(q.x * 9.) * .035 - max(0., -q.z) * .35));
+      c = mix(c, CARAMEL, smoothstep(.42, .75, q.y));
+      c = mix(c, BLUSH, .75 * (1. - smoothstep(.09, .17, length(vec2(ax - .66, (q.y + .42) * 1.3)))) * front);
+      c = mix(c, vec3(.98, .84, .72), inEar(q, 0.));
+      return mix(c, CARAMEL * .7, (1. - step(.055, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    if (uPart == ${PART.body}) return mix(MILK, TOAST, smoothstep(.35, -.25, q.z) * smoothstep(.5, 1.2, q.y));
+    if (uPart == ${PART.arm}) return mix(MILK, TOAST, smoothstep(-.7, -1.05, q.y));
+    return mix(TOAST, CARAMEL, step(.56, fract(length(q) * 1.4)));
+  }
+  if (uCoat == ${COAT.calico}) {
+    if (head) {
+      vec3 c = mix(SNOW, GINGER, smoothstep(.02, .06, q.x - .12 + q.y * .25) * smoothstep(-.12, -.04, q.y));
+      c = mix(c, SOOT, smoothstep(.02, .06, -q.x - .2 + q.y * .2) * smoothstep(.02, .1, q.y));
+      c = mix(c, EAR, inEar(q, 0.));
+      return mix(c, EAR * .8, (1. - step(.06, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    float a = noise(q * 1.5 + 4.), b = noise(q * 1.5 + 21.);
+    return mix(mix(SNOW, GINGER, step(.6, a)), SOOT, step(.64, b));
+  }
+  if (uCoat == ${COAT.tuxedo}) {
+    if (head) {
+      float muzzle = 1. - smoothstep(.0, .05, length(vec2(q.x / (.2 + max(0., -q.y) * .75), (q.y + .55) / .62)) - 1.);
+      vec3 c = mix(INK, SNOW, muzzle * front);
+      c = mix(c, EAR * .75, inEar(q, 0.));
+      return mix(c, INK, (1. - step(.06, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    if (uPart == ${PART.body}) return mix(INK, SNOW, (1. - smoothstep(.3, .4, ax)) * smoothstep(.2, .4, q.z));
+    if (uPart == ${PART.arm}) return mix(INK, SNOW, smoothstep(-.85, -.95, q.y));
+    return INK;
+  }
+  if (uCoat == ${COAT.gray}) {
+    if (head) {
+      vec3 c = mix(SLATE, MIST, (1. - smoothstep(.7, 1., length(vec2(q.x / .42, (q.y + .62) / .3)))) * front);
+      c = mix(c, vec3(.78, .66, .69), inEar(q, 0.));
+      return mix(c, SLATE * .5, (1. - step(.06, length(vec2(q.x, (q.y + .4) * 1.35)))) * front);
+    }
+    return uPart == ${PART.body} ? mix(SLATE, MIST, (1. - smoothstep(.34, .5, ax)) * smoothstep(.2, .45, q.z)) : SLATE;
   }
   if (uCoat == ${COAT.siamese}) {
     if (uPart == ${PART.head}) {
@@ -133,7 +180,8 @@ void main() {
   vec3 n = normalize(vW), v = normalize(vV);
   float grain = noise(g * .8) - .5, h = dot(n, normalize(vec3(.28, .82, .5))) * .5 + .5, ndv = max(0., dot(n, v));
   if (eye < .5) {
-    if (uCoat == ${COAT.black}) col += vec3(.075, .07, .086) * smoothstep(.45, 1., h + grain * .22) + vec3(.045) * pow(1. - ndv, 3.);
+    if (uCoat == ${COAT.choco}) col += vec3(.17, .095, .055) * smoothstep(.45, 1., h + grain * .22) + vec3(.09, .05, .03) * pow(1. - ndv, 3.);
+    else if (uCoat == ${COAT.black} || (uCoat == ${COAT.tuxedo} && col.r < .4)) col += vec3(.075, .07, .086) * smoothstep(.45, 1., h + grain * .22) + vec3(.045) * pow(1. - ndv, 3.);
     else {
       col *= mix(vec3(.74, .665, .66), vec3(1.), smoothstep(.2, .62, h + grain * .2));
       if (uCoat == ${COAT.tabby}) col = mix(BARK, col, smoothstep(.1, .3, ndv + grain * .2));

@@ -71,6 +71,9 @@ export class Sound {
   heartbeat() { for (let i = 0; i < 4; i++) { this.tone(78, i * 0.62, 0.16, 0.55, 'sine', 46); this.tone(66, i * 0.62 + 0.19, 0.2, 0.4, 'sine', 40); } }
   /** 金額往上跳，k 為 0～1 */
   tick(k: number) { this.tone(440 + k * 700, 0, 0.05, 0.09, 'square'); }
+  /** 門後傳來悶悶的歡呼聲 */
+  crowd() { for (let i = 0; i < 5; i++) { this.puff(i * 0.16, 0.7, 0.1 + (i % 3) * 0.05, 420); this.tone(210 + (i * 47) % 130, i * 0.13, 0.55, 0.018, 'triangle', 330); } }
+  door() { this.tone(210, 0, 0.35, 0.05, 'sawtooth', 150); this.puff(0.28, 0.14, 0.4, 500); }
   lose() { this.tone(392, 0, 0.18, 0.14); this.tone(330, 0.16, 0.3, 0.14); }
   win(level: 'small' | 'medium' | 'big' | 'jackpot') {
     const n = { small: 3, medium: 5, big: 9, jackpot: 18 }[level];

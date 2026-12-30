@@ -27,7 +27,7 @@ const std = (color: string, map?: THREE.Texture, extra: THREE.MeshStandardMateri
 export class World {
   readonly scene = new THREE.Scene();
   readonly blocks: Block[] = [];
-  readonly clerk = new SittingCat('siamese', { clerk: true });
+  readonly clerk = new SittingCat('puff', { clerk: true });
   readonly visitor = new SittingCat('tabby');
   readonly loaf = new LoafCat();
   readonly slots: THREE.Mesh[] = [];
@@ -53,9 +53,15 @@ export class World {
   private glass = new THREE.MeshBasicMaterial({ map: this.views.day });
   private deskLamp = new THREE.PointLight('#ffe2ae', 0, 2.6, 1.2);
   private sprite = new THREE.Color();
+  private flicker = 0;
   private nightMix = 0;
   private gold = 0;
   private hands: THREE.Object3D[] = [];
+  readonly secretDoor = new THREE.Group();
+  private leaf = new THREE.Group();
+  private seep = new THREE.PointLight('#ffb050', 1, 2.2, 1.6);
+  /** 門打開的角度目標：0 關著，0.4 虛掩，1.5 全開 */
+  doorOpen = 0;
 
   constructor() {
     this.scene.background = new THREE.Color('#2a1a1c');
@@ -116,7 +122,7 @@ export class World {
 
     this.window(-2.75, 1.85, Z - 0.02, Math.PI, 1.7, 1.25);
     this.window(-3.2, 2.0, -Z + 0.02, 0, 1.0, 0.95);
-    this.window(3.2, 2.0, -Z + 0.02, 0, 1.0, 0.95);
+    this.buildSecretDoor();
 
     // 門
     const door = this.add(new THREE.Group());
@@ -127,6 +133,21 @@ export class World {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 8, 32), this.m.light); ring.position.set(0, 1.62, 0.1); door.add(ring);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), this.m.brass); knob.position.set(0.41, 1.05, 0.14); door.add(knob);
     this.box(0.9, 0.02, 0.5, std('#5f4a3e'), 1.4, 0.012, Z - 0.45);
+  }
+
+  /** 店員旁邊的門：平常關著，門縫透光 */
+  private buildSecretDoor() {
+    const g = this.add(this.secretDoor); g.position.set(2.72, 0, -ROOM.z + 0.12);
+    for (const x of [-0.57, 0.57]) this.box(0.12, 2.28, 0.14, this.m.beam, x, 1.14, 0, g);
+    this.box(1.26, 0.13, 0.14, this.m.beam, 0, 2.27, 0, g);
+    this.plane(1.04, 2.22, new THREE.MeshBasicMaterial({ map: T.glowTexture() }), 0, 1.11, -0.002, 0, g);
+    const leaf = this.add(this.leaf, g); leaf.position.set(0.5, 0, 0.03);
+    this.box(0.985, 2.15, 0.06, std('#8d3a45', this.wood), -0.5, 1.105, 0, leaf);
+    for (const y of [0.55, 1.5]) this.box(0.7, y < 1 ? 0.7 : 0.9, 0.02, std('#a34a50', this.wood), -0.5, y, 0.035, leaf);
+    this.box(0.76, 0.32, 0.02, this.m.brass, -0.5, 1.62, 0.052, leaf);
+    this.plane(0.7, 0.262, std('#ffffff', T.plateTexture('非請勿入', '', '#fbeccb', '#b03a2c')), -0.5, 1.62, 0.066, 0, leaf);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), this.m.brass); knob.position.set(-0.88, 1.02, 0.08); leaf.add(knob);
+    this.seep.position.set(2.72, 0.25, -ROOM.z + 0.6); this.add(this.seep);
   }
 
   private window(x: number, y: number, z: number, ry: number, w: number, h: number) {
@@ -388,6 +409,9 @@ export class World {
     }
     this.balls = this.balls.filter((b) => b.t < 1);
     this.gold = Math.max(0, this.gold - dt);
+    this.leaf.rotation.y += (this.doorOpen - this.leaf.rotation.y) * Math.min(1, dt * 5);
+    this.flicker += dt;
+    this.seep.intensity = 0.9 + this.leaf.rotation.y * 3 + Math.sin(this.flicker * 7) * 0.18 + Math.sin(this.flicker * 2.3) * 0.2;
     this.nightMix += ((night ? 1 : 0) - this.nightMix) * Math.min(1, dt * 2.5);
     const n = this.nightMix, L = THREE.MathUtils.lerp;
     const g = this.gold > 0 ? 0.6 + Math.sin(this.gold * 8) * 0.25 : 0;

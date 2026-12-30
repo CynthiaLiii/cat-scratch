@@ -1364,6 +1364,33 @@ const walkQ = new THREE.Quaternion(), deskQ = new THREE.Quaternion(), helper = n
 const timer = new THREE.Timer();
 timer.connect(document);
 let clock = 0;
+/** 手機省電：影子的解析度，以及隔幾秒才重算一次 */
+const TOUCH_SHADOW = 1024, SHADOW_EVERY = 0.1;
+let shadowAge = 0, shadowScene: THREE.Scene | null = null, shadowTouch = false;
+/** 手機用小一點的影子，也不必每次重畫都重算；電腦維持原樣 */
+function updateShadows(dt: number) {
+  const scene = sceneNow();
+  shadowAge += dt;
+  if (scene !== shadowScene || touching !== shadowTouch) {
+    shadowScene = scene; shadowTouch = touching; shadowAge = SHADOW_EVERY;
+    const size = touching ? TOUCH_SHADOW : 2048;
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.DirectionalLight) || !o.castShadow || o.shadow.mapSize.x === size) return;
+      o.shadow.mapSize.set(size, size); o.shadow.dispose(); o.shadow.map = null;
+    });
+  }
+  // 狗跑得很快，賽狗場的影子每次都要跟上
+  renderer.shadowMap.autoUpdate = !touching || place === 'track';
+  if (shadowAge >= SHADOW_EVERY - 0.001) { shadowAge = 0; renderer.shadowMap.needsUpdate = true; }
+}
+/** 手機每秒最多畫 30 次，避免發熱；刮票要跟手，不限制。留 4 毫秒給時間誤差 */
+const TOUCH_GAP = 1000 / 30 - 4;
+let drawnAt = -Infinity;
+function tick(now: number) {
+  if (touching && mode !== 'scratch' && now - drawnAt < TOUCH_GAP) return;
+  drawnAt = now;
+  frame(now);
+}
 function frame(now?: number) {
   timer.update(now);
   const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.05);
@@ -1430,6 +1457,7 @@ function frame(now?: number) {
   if (Math.abs(cash - shownMoney) < 1) shownMoney = cash;
   const label = money(Math.round(shownMoney));
   if ($('money').textContent !== label) $('money').textContent = label;
+  updateShadows(dt);
   renderer.render(sceneNow(), camera);
 }
 
@@ -1439,6 +1467,6 @@ player.sensitivity = save.settings.sensitivity;
 player.pace = save.settings.walk;
 sync();
 setMode('title');
-renderer.setAnimationLoop(frame);
+renderer.setAnimationLoop(tick);
 
 if (import.meta.env.DEV) Object.assign(window, { __game: { get save() { return save; }, set save(v) { save = v; sync(); }, player, world, scratch, prize, camera, renderer, sync, frame, get mode() { return mode; }, get quick() { return quick; }, get lounge() { return lounge; }, get track() { return track; }, get place() { return place; }, showHand } });

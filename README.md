@@ -59,6 +59,8 @@ npm run dev
 | `npm run build` | 檢查型別並輸出到 `dist/` |
 | `npm run preview` | 預覽建置結果 |
 
+首頁底下的版本號來自 `package.json`，更新時執行 `npm version 1.8.0 --no-git-tag-version`（換成新的號碼）。
+
 `dist/` 是靜態網頁，可以放到任何靜態網站空間。推送到 `main` 時，Cloudflare 會自動建置並更新線上版。
 
 ## 怎麼玩

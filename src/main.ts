@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { version } from '../package.json';
 import { ACHIEVEMENTS, claim, claimable, isClaimed, isUnlocked, progress, unlock } from './achievements.ts';
 import { Sound } from './audio.ts';
 import { makePaw } from './cat.ts';
@@ -1126,6 +1127,7 @@ $('openMenu').onclick = () => { if (mode === 'walk') setMode('menu'); };
 $('checkAll').onclick = finishCheck;
 $('start').onclick = () => enterWalk();
 $('resume').onclick = () => enterWalk();
+$('version').textContent = `v${version}`;
 $('openAchv').onclick = $('menuAchv').onclick = openAchievements;
 const openSupport = () => { window.open(SUPPORT_URL, '_blank', 'noopener,noreferrer'); };
 $('support').onclick = openSupport;

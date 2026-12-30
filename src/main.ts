@@ -22,6 +22,8 @@ const canvas = $<HTMLCanvasElement>('view');
 const REACH = 2.5;
 /** 直接刮模式先藏起來；改成 true 就會恢復首頁和店裡的按鈕 */
 const QUICK_MODE: boolean = false;
+/** 贊助頁：純贊助，不影響遊戲 */
+const SUPPORT_URL = 'https://cococat-game.bobaboba.me/';
 
 let save = S.load() ?? S.newSave();
 S.restock(save);
@@ -260,6 +262,7 @@ function setMode(m: Mode) {
   if (m !== 'race') $('racebar').hidden = $('racelive').hidden = true;
   $('goQuick').hidden = !QUICK_MODE || m !== 'walk' || place !== 'shop';
   $('goShop').hidden = !quick;
+  $('support').hidden = m !== 'walk' && m !== 'menu' && m !== 'achv';
   $('openAchv').hidden = !!quick || m === 'table' || m === 'talk' || m === 'race';
   if (m !== 'walk') touch.reset();
   if (m === 'scratch' || m === 'check') view = m;
@@ -1078,6 +1081,7 @@ addEventListener('keydown', (e) => {
   } else if (quick) {
     if (e.code === 'KeyE') quickNext();
   } else if (e.code === 'KeyF' && mode === 'walk') enterQuick();
+  else if (e.code === 'KeyG' && mode === 'walk') openSupport();
   else if (e.code === 'KeyC') {
     if (mode === 'achv') closeAchievements(); else openAchievements();
   } else if (mode === 'check') {
@@ -1110,6 +1114,8 @@ $('checkAll').onclick = finishCheck;
 $('start').onclick = () => enterWalk();
 $('resume').onclick = () => enterWalk();
 $('openAchv').onclick = $('menuAchv').onclick = openAchievements;
+const openSupport = () => { window.open(SUPPORT_URL, '_blank', 'noopener,noreferrer'); };
+$('support').onclick = openSupport;
 $('closeAchv').onclick = () => closeAchievements();
 $('claimAll').onclick = () => collect(claimable(save).map((a) => a.id));
 $('discard').onclick = discard;

@@ -275,15 +275,15 @@ export function finishRace(s: SaveData) {
 }
 
 export function objective(s: SaveData): string {
-  if (s.round) return '娛樂室有一把 21 點還沒玩完';
-  if (s.race.ticket) return '賽狗場有一場比賽還沒看完';
-  if (s.cansInBag && !s.cansOnFloor.length) return '把罐子拿到門邊的回收桶換錢';
-  if (s.cansOnFloor.length && s.money < MIN_PRICE) return `打工中：撿起地上的空罐（剩 ${s.cansOnFloor.length} 個）`;
-  if (s.unpaid.length) return `到櫃台結帳（${s.unpaid.length} 張）`;
-  if (s.toScratch.length) return '到窗邊的桌子坐下來刮';
-  if (s.toRedeem.length) return '好像中了！拿去請泡芙對獎';
-  if (s.losers.length) return '沒中的票可以丟桌邊的垃圾桶，或還給泡芙';
-  return '到兩側的架上挑刮刮樂';
+  if (s.round) return '21 點還沒玩完';
+  if (s.race.ticket) return '賽狗還沒看完';
+  if (s.cansInBag && !s.cansOnFloor.length) return '罐子拿去門邊回收';
+  if (s.cansOnFloor.length && s.money < MIN_PRICE) return `撿空罐（剩 ${s.cansOnFloor.length} 個）`;
+  if (s.unpaid.length) return `去櫃台結帳（${s.unpaid.length} 張）`;
+  if (s.toScratch.length) return '去窗邊刮票';
+  if (s.toRedeem.length) return '找泡芙對獎';
+  if (s.losers.length) return '把票丟掉或還給泡芙';
+  return '去兩側架上挑票';
 }
 
 /** 讀取舊版存檔：第一版只有 100 元票；第二版沒有退票與成就獎勵；第三版在刮完時就計入中獎紀錄 */

@@ -14,22 +14,27 @@
     <div id="hudBtns">
       <button id="openAchv">成就 <kbd class="kb">C</kbd><span id="badge" hidden></span></button>
       <button id="openMenu" class="tc">選單</button>
-      <button id="goQuick">直接刮 <kbd class="kb">F</kbd></button>
+      <button id="goQuick" hidden>直接刮 <kbd class="kb">F</kbd></button>
       <button id="goShop" hidden>回到店裡</button>
       <button id="putBack" class="tc">放回票</button>
     </div>
     <div id="goal" role="status"></div>
-    <div id="keys" class="kb">WASD 移動　E／左鍵 互動　Q 放回票　C 成就　F 直接刮　Tab 選單</div>
+    <div id="keys" class="kb">WASD 移動　E 互動<span id="keyQ" hidden>　Q 放回票</span>　Tab 選單</div>
     <div id="cross"></div>
     <div id="stick" class="tc" aria-hidden="true"><i></i></div>
     <button id="prompt" tabindex="-1"></button>
+  </div>
+  <div id="marks" class="tc" aria-hidden="true" hidden></div>
+  <div id="guide" class="tc" hidden>
+    <div id="guideWalk"><i></i><b>走路</b></div>
+    <div id="guideLook"><i></i><b>轉視角</b></div>
   </div>
   <div id="speech" role="status" hidden></div>
   <div id="checkbar" hidden>
     <div id="checkTitle"></div>
     <div id="checkResult" role="status"></div>
-    <div class="fine kb">E 或點擊：下一步　Esc：全部兌完</div>
-    <div class="fine tc">點畫面：下一步 <button id="checkAll">全部兌完</button></div>
+    <div class="fine kb">E 下一步　Esc 全部兌完</div>
+    <div class="fine tc">點畫面下一步 <button id="checkAll">全部兌完</button></div>
   </div>
   <div id="scratchbar" hidden>
     <div id="result" role="status"></div>
@@ -37,8 +42,8 @@
       <button id="revealAll">全部刮開</button>
       <button id="zoom" aria-pressed="false">放大</button>
       <button id="next" class="primary">刮下一張</button>
-      <button id="discard">丟進垃圾桶<span class="kb">（Q）</span></button>
-      <button id="leave"><span id="leaveText">離開座位</span><span class="kb">（Esc）</span></button>
+      <button id="discard">丟掉<kbd class="kb">Q</kbd></button>
+      <button id="leave"><span id="leaveText">離開</span><kbd class="kb">Esc</kbd></button>
     </div>
   </div>
   <div id="talk" class="bubblebar" hidden>
@@ -55,7 +60,7 @@
       <button id="hitBtn" class="primary">要牌<kbd class="kb">H</kbd></button>
       <button id="standBtn">停牌<kbd class="kb">S</kbd></button>
       <button id="doubleBtn">加倍<kbd class="kb">D</kbd></button>
-      <button id="leaveTable">離開牌桌<span class="kb">（Esc）</span></button>
+      <button id="leaveTable">離開<kbd class="kb">Esc</kbd></button>
     </div>
   </div>
   <div id="racebar" hidden>
@@ -65,7 +70,7 @@
     <div id="raceChips" class="row center"></div>
     <div class="row center">
       <button id="raceGo" class="primary"><span id="raceGoText"></span><kbd class="kb">E</kbd></button>
-      <button id="leaveRace">離開賽狗場<span class="kb">（Esc）</span></button>
+      <button id="leaveRace">離開<kbd class="kb">Esc</kbd></button>
     </div>
   </div>
   <div id="racelive" hidden>
@@ -82,11 +87,9 @@
   <div id="title" class="overlay">
     <div class="card hero">
       <h1>貓貓刮刮樂</h1>
-      <p>帶著 5,000 元，走進街角的貓貓彩券行。</p>
-      <div class="row center"><button id="start" class="primary">進店逛逛</button><button id="startQuick">直接刮</button></div>
-      <p class="fine">「直接刮」只要挑面額，刮開馬上兌獎，5,000 元花完就結算，不計成就。</p>
-      <p class="fine tc">左下拖曳走動，其他地方拖曳看四周，點東西就能互動。手機橫著拿，視野更寬。</p>
-      <p class="fine"><span class="kb">用鍵盤走動、滑鼠看四周。</span>遊戲金額都是虛擬的，不能儲值或兌換。</p>
+      <p>帶著 5,000 元，去試試手氣！</p>
+      <div class="row center"><button id="start" class="primary">進店逛逛</button><button id="startQuick" hidden>直接刮</button></div>
+      <p class="fine">金額皆為虛擬，不能儲值或兌換。</p>
     </div>
   </div>
   <div id="menu" class="overlay" hidden>
@@ -100,12 +103,12 @@
           </label>
           <p class="fine" id="oddsNote"></p>
           <label>音量 <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
-          <label>視角靈敏度 <input id="sens" type="range" min="0.3" max="2.5" step="0.1" /></label>
-          <label>走路速度 <output id="walkNow"></output><input id="walk" type="range" min="0.5" max="2.5" step="0.1" /></label>
-          <button id="reset" class="danger">重新開始遊戲</button>
+          <label>視角速度 <input id="sens" type="range" min="0.3" max="2.5" step="0.1" /></label>
+          <label><span>走路速度 <output id="walkNow"></output></span><input id="walk" type="range" min="0.5" max="2.5" step="0.1" /></label>
+          <button id="reset" class="danger">重新開始</button>
         </section>
         <section><h3>紀錄</h3><dl id="stats"></dl></section>
-        <section><h3>刮刮樂圖鑑</h3><ul id="album"></ul></section>
+        <section><h3>圖鑑</h3><ul id="album"></ul></section>
       </div>
     </div>
   </div>
@@ -121,7 +124,7 @@
     <div class="card wide">
       <div class="head">
         <div><h2>成就</h2><p id="achvSummary" class="fine"></p></div>
-        <div class="row"><button id="claimAll" class="primary"></button><button id="closeAchv">關閉<span class="kb">（Esc）</span></button></div>
+        <div class="row"><button id="claimAll" class="primary"></button><button id="closeAchv">關閉<kbd class="kb">Esc</kbd></button></div>
       </div>
       <div id="achv"></div>
     </div>

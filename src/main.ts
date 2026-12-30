@@ -5,6 +5,7 @@ import { makePaw } from './cat.ts';
 import { MIN_PRICE, money, PRICES, PRODUCTS, returnRate, winLevel, winRate, type OddsMode, type Ticket } from './economy.ts';
 import { canDouble, handValue, TABLES, type Round } from './blackjack.ts';
 import { Lounge, LOUNGE } from './lounge.ts';
+import { Marks, type Mark } from './marks.ts';
 import { Player } from './player.ts';
 import { PrizeCheck } from './prizeCheck.ts';
 import * as Q from './quick.ts';
@@ -19,6 +20,8 @@ import { World, type Interactable } from './world.ts';
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const canvas = $<HTMLCanvasElement>('view');
 const REACH = 2.5;
+/** 直接刮模式先藏起來；改成 true 就會恢復首頁和店裡的按鈕 */
+const QUICK_MODE: boolean = false;
 
 let save = S.load() ?? S.newSave();
 S.restock(save);
@@ -138,7 +141,7 @@ function openMap(t: Ticket) {
 /** 狀態改變後呼叫：同步 3D 物件、介面與存檔 */
 function sync() {
   if (S.startShift(save)) {
-    toast(place !== 'shop' ? '錢花光了！回店裡撿空罐換錢吧' : '錢花光了！撿地上的空罐，拿去門邊回收換錢吧');
+    toast(place !== 'shop' ? '錢花光了！回店裡撿罐子吧' : '錢花光了！撿罐子換錢吧');
     sound.meow();
   }
   save.shelf.forEach((t, i) => world.setSlot(i, t?.serial ?? null));
@@ -153,10 +156,10 @@ function sync() {
   heldTickets.forEach((m, i) => { m.rotation.z = 0.02 + spread * ((hand.length - 1) * 0.6 - i); });
   for (const [serial, tex] of openMaps) if (!hand.some((t) => t.serial === serial)) { tex.dispose(); openMaps.delete(serial); }
   held.userData.any = hand.length > 0;
-  $('putBack').hidden = !save.unpaid.length;
+  $('putBack').hidden = $('keyQ').hidden = !save.unpaid.length;
   if (!world.doorOpen && save.secret.open) world.doorOpen = 0.42;
   $('goal').textContent = goalText();
-  for (const a of unlock(save)) toast(`成就達成：${a.name}（可領 ${money(a.reward)}）`, true);
+  for (const a of unlock(save)) toast(`成就達成：${a.name}`, true);
   const n = claimable(save).length;
   $('badge').hidden = !n; $('badge').textContent = String(n);
   S.persist(save);
@@ -164,8 +167,8 @@ function sync() {
 
 function goalText() {
   if (place === 'shop') return S.objective(save);
-  if (place === 'track') return `賽狗場：第 ${raceNo} 場`;
-  return save.round || save.race.ticket ? S.objective(save) : save.money < TABLES[0].bets[0] ? '錢花光了，回店裡撿空罐換錢' : '娛樂室：玩 21 點，或去看賽狗';
+  if (place === 'track') return '';
+  return save.round || save.race.ticket ? S.objective(save) : save.money < TABLES[0].bets[0] ? '回店裡撿罐子換錢' : '玩 21 點或看賽狗';
 }
 
 function renderMenu() {
@@ -174,8 +177,8 @@ function renderMenu() {
     ['總花費', money(s.spent)], ['已兌獎金', money(s.won)], ['刮刮樂淨賺', (net < 0 ? '−' : '') + money(Math.abs(net))],
     ['單張最大獎', money(s.best)], ['刮開張數', String(s.scratched)],
     ['中獎比例', s.scratched ? `${Math.round((s.winners / s.scratched) * 100)}%` : '—'], ['回收空罐', `${s.recycled} 個`],
-    ['21 點', s.hands ? `${s.hands} 把，贏 ${s.handWins} 把` : '還沒玩過'],
-    ['賽狗', s.races ? `${s.races} 場，押中 ${s.raceWins} 次` : '還沒看過'],
+    ['21 點', s.hands ? `贏 ${s.handWins} / ${s.hands} 把` : '—'],
+    ['賽狗', s.races ? `中 ${s.raceWins} / ${s.races} 場` : '—'],
   ];
   $('stats').replaceChildren(...rows.flatMap(([k, v]) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
@@ -184,14 +187,14 @@ function renderMenu() {
   $('album').replaceChildren(...PRICES.map((p) => {
     const li = document.createElement('li'), a = save.stats.byPrice[p];
     li.className = a ? 'got' : '';
-    li.textContent = `${money(p)} ${PRODUCTS[p]!.name}：` + (a ? `刮 ${a.scratched} 張，最大獎 ${money(a.best)}` : '還沒刮過');
+    li.append(el('span', '', PRODUCTS[p]!.name), el('span', '', a ? `${a.scratched} 張，最高 ${money(a.best)}` : money(p)));
     return li;
   }));
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
   const o = save.settings.odds;
   $<HTMLSelectElement>('odds').value = o;
   const span = (f: (p: number) => number) => { const v = PRICES.map(f), a = pct(Math.min(...v)), b = pct(Math.max(...v)); return a === b ? a : `${a}～${b}`; };
-  $('oddsNote').textContent = `中獎率 ${span((p) => winRate(o, p))}，平均回收 ${span((p) => returnRate(o, p))}。切換後，架上的票會全部換新。`;
+  $('oddsNote').textContent = `中獎率 ${span((p) => winRate(o, p))}，回收 ${span((p) => returnRate(o, p))}`;
   $<HTMLInputElement>('volume').value = String(save.settings.volume);
   $<HTMLInputElement>('sens').value = String(save.settings.sensitivity);
   $<HTMLInputElement>('walk').value = String(save.settings.walk);
@@ -201,10 +204,10 @@ function renderMenu() {
 function el(tag: string, cls = '', text = '') { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
 function renderAchievements() {
   const ready = claimable(save), box = $('achv'), top = box.scrollTop;
-  $('achvSummary').textContent = `已達成 ${save.achievements.length} / ${ACHIEVEMENTS.length}，累計領取 ${money(save.stats.rewards)}`;
+  $('achvSummary').textContent = `${save.achievements.length} / ${ACHIEVEMENTS.length}，已領 ${money(save.stats.rewards)}`;
   const all = $<HTMLButtonElement>('claimAll');
   all.disabled = !ready.length;
-  all.textContent = ready.length ? `全部領取（${money(ready.reduce((a, x) => a + x.reward, 0))}）` : '沒有可領的獎勵';
+  all.textContent = ready.length ? `全部領取 ${money(ready.reduce((a, x) => a + x.reward, 0))}` : '沒有獎勵';
   box.replaceChildren(...[...new Set(ACHIEVEMENTS.map((a) => a.group))].flatMap((group) => {
     const grid = el('div', 'achvgrid');
     grid.append(...ACHIEVEMENTS.filter((a) => a.group === group).map((a) => {
@@ -214,7 +217,7 @@ function renderAchievements() {
         const b = el('button', 'primary', `領取 ${money(a.reward)}`);
         b.onclick = () => collect([a.id]);
         side.append(b);
-      } else side.textContent = done ? '已領取' : `獎勵 ${money(a.reward)}`;
+      } else side.textContent = done ? '已領取' : money(a.reward);
       const meter = document.createElement('progress'); meter.max = 1; meter.value = p.ratio; meter.setAttribute('aria-label', `${a.name}的進度`);
       bar.append(meter, el('span', '', p.text));
       card.append(el('b', '', a.name), el('div', 'desc', a.desc), side, bar);
@@ -255,7 +258,7 @@ function setMode(m: Mode) {
   $('talk').hidden = m !== 'talk';
   $('tablebar').hidden = m !== 'table';
   if (m !== 'race') $('racebar').hidden = $('racelive').hidden = true;
-  $('goQuick').hidden = m !== 'walk' || place !== 'shop';
+  $('goQuick').hidden = !QUICK_MODE || m !== 'walk' || place !== 'shop';
   $('goShop').hidden = !quick;
   $('openAchv').hidden = !!quick || m === 'table' || m === 'talk' || m === 'race';
   if (m !== 'walk') touch.reset();
@@ -283,7 +286,7 @@ function lockMouse() {
 function lockFailed() {
   if (player.dragLook) return;
   player.dragLook = true;
-  if (lockWorked && mode === 'walk') toast('點一下畫面，就能繼續用滑鼠轉視角');
+  if (lockWorked && mode === 'walk') toast('點一下畫面，繼續轉視角');
 }
 function enterWalk(viaEsc = false) {
   sound.unlock();
@@ -302,7 +305,7 @@ const things: Interactable[] = [
   { object: staffArea, label: counterLabel, action: useCounter },
   ...world.slots.map((object, i): Interactable => ({
     object,
-    label: () => save.shelf[i] ? `拿 No.${String(save.shelf[i]!.serial).padStart(4, '0')}（${money(save.shelf[i]!.price)}）` : null,
+    label: () => save.shelf[i] ? `拿這張 ${money(save.shelf[i]!.price)}` : null,
     action: () => {
       const r = S.takeFromShelf(save, i);
       if (r.ok) sound.paper(); else { sound.deny(); toast(r.why); }
@@ -312,27 +315,27 @@ const things: Interactable[] = [
   { object: world.clerk.root, label: counterLabel, action: useCounter },
   {
     object: world.desk,
-    label: () => save.toScratch.length ? `坐下來刮（${save.toScratch.length} 張）` : save.unpaid.length ? '要先結帳才能刮' : '刮票桌（還沒有票）',
-    action: () => { if (save.toScratch.length) sit(); else { sound.deny(); toast(save.unpaid.length ? '先到櫃台結帳喵！' : '先去架上挑一張吧'); } },
+    label: () => save.toScratch.length ? `刮票（${save.toScratch.length} 張）` : '刮票桌',
+    action: () => { if (save.toScratch.length) sit(); else { sound.deny(); toast(save.unpaid.length ? '先去櫃台結帳喵！' : '先去架上挑票吧'); } },
   },
   {
     object: world.bin,
-    label: () => save.cansInBag ? `回收 ${save.cansInBag} 個空罐（+${money(save.cansInBag * S.CAN_REWARD)}）` : '空罐回收桶',
+    label: () => save.cansInBag ? `回收 +${money(save.cansInBag * S.CAN_REWARD)}` : '回收桶',
     action: () => { const n = S.recycle(save); if (n) { sound.can(); sound.coin(0.1); flash(n); } },
   },
   {
     object: world.trash,
-    label: () => save.losers.length ? `丟掉 ${save.losers.length} 張沒中的票` : '廢票垃圾桶',
+    label: () => save.losers.length ? `丟掉 ${save.losers.length} 張票` : '垃圾桶',
     action: () => {
       const n = S.dropLosers(save, 'trashed');
-      if (!n) { toast('沒中的票可以丟在這裡'); return; }
+      if (!n) { toast('沒中的票丟這裡'); return; }
       world.toss(held.getWorldPosition(new THREE.Vector3()), n, () => sound.paper());
-      toast(`丟掉了 ${n} 張票，下次會更好！`);
+      toast(`丟掉 ${n} 張，下次會更好！`);
     },
   },
-  { object: world.loaf.root, label: () => '摸摸睡著的黑巧', action: () => { world.loaf.pet(); sound.meow(true); if (S.petLoaf(save)) say('loaf', save.secret.open ? '呼嚕……今天手氣不錯……' : '呼嚕……21 點……再一張……', 4.5); } },
-  { object: world.visitor.root, label: () => '跟小虎打招呼', action: () => { world.visitor.cheer(0.9); sound.meow(); const slip = S.chatTiger(save) && !save.secret.open; say('visitor', slip ? '那扇門？我昨天在裡面玩牌輸了……啊，我什麼都沒說！' : pick(['我都憑直覺挑。', '泡芙今天心情很好。', '昨天有貓中了 500 元！', '沒中的票記得丟垃圾桶喔。', '你有聽到牆後面的歡呼聲嗎？去問問泡芙。']), slip ? 5 : undefined); } },
-  { object: world.secretDoor, label: () => save.secret.open ? '推開門，進娛樂室' : '看看「非請勿入」的門', action: useDoor },
+  { object: world.loaf.root, label: () => '摸摸黑巧', action: () => { world.loaf.pet(); sound.meow(true); if (S.petLoaf(save)) say('loaf', save.secret.open ? '呼嚕……今天手氣不錯……' : '呼嚕……21 點……再一張……', 4.5); } },
+  { object: world.visitor.root, label: () => '跟小虎聊聊', action: () => { world.visitor.cheer(0.9); sound.meow(); const slip = S.chatTiger(save) && !save.secret.open; say('visitor', slip ? '我昨天在門後輸了……啊，沒事！' : pick(['我都憑直覺挑。', '泡芙今天心情很好。', '昨天有貓中了 500 元！', '沒中的票記得丟垃圾桶。', '有聽到牆後的歡呼聲嗎？']), slip ? 5 : undefined); } },
+  { object: world.secretDoor, label: () => save.secret.open ? '進娛樂室' : '看看這扇門', action: useDoor },
   { object: world.clock, label: () => save.settings.night ? '調成白天' : '調成夜晚', action: () => { save.settings.night = !save.settings.night; sound.reveal(); } },
   ...world.cans.map((object, i): Interactable => ({ object, label: () => '撿起空罐', action: () => { if (S.pickCan(save, i)) sound.can(); } })),
 ];
@@ -343,14 +346,14 @@ for (const t of things) t.object.traverse((o) => owner.set(o, t));
 scratch.group.traverse((o) => owner.delete(o));
 
 function counterLabel() {
-  if (save.toRedeem.length) return `請泡芙對獎（${save.toRedeem.length} 張）`;
-  if (save.unpaid.length) return `結帳 ${save.unpaid.length} 張，共 ${money(S.unpaidTotal(save))}`;
-  if (save.losers.length) return `把 ${save.losers.length} 張沒中的票還給泡芙`;
-  return '跟店員泡芙聊聊';
+  if (save.toRedeem.length) return `對獎（${save.toRedeem.length} 張）`;
+  if (save.unpaid.length) return `結帳 ${money(S.unpaidTotal(save))}`;
+  if (save.losers.length) return `還給泡芙（${save.losers.length} 張）`;
+  return '跟泡芙聊聊';
 }
-const LINES = ['歡迎光臨喵～', '今天的銀漆特別亮喵！', '刮慢一點，比較緊張喵。', '每張票的結果上架時就決定了喵，憑直覺挑吧！', '小賭怡情，記得留錢買罐罐喵。'];
-const SORRY = ['真是可惜，再買一張如何？', '哎呀，差一點點！下一張說不定就中了喵。', '沒關係，我幫你收好。要不要換一款試試手氣？', '可惜可惜～摸摸黑巧再挑一張吧，聽說很靈喵。'];
-const CONGRATS = ['恭喜恭喜！要不要趁手氣正旺再來一張？', '獎金收好喵，記得買罐罐！', '好厲害！我也沾沾你的好運。'];
+const LINES = ['歡迎光臨喵～', '今天的銀漆特別亮喵！', '刮慢一點，比較緊張喵。', '憑直覺挑就對了喵！', '小賭怡情，留錢買罐罐喵。'];
+const SORRY = ['真是可惜，再買一張如何？', '哎呀，差一點點喵！', '沒關係，換一款試試？', '可惜～摸摸黑巧轉個運？'];
+const CONGRATS = ['恭喜！趁手氣好再來一張？', '獎金收好，記得買罐罐！', '好厲害，沾沾你的好運！'];
 function useCounter() {
   if (save.toRedeem.length) {
     setMode('check');
@@ -358,23 +361,23 @@ function useCounter() {
     prize.start(save.toRedeem);
   } else if (save.unpaid.length) {
     const cost = S.pay(save);
-    if (!cost) { sound.deny(); say('clerk', touching ? '錢不夠喵，點左上的「放回票」可以把票放回架上。' : '錢不夠喵，按 Q 可以把票放回架上。'); return; }
-    flash(-cost); sound.register(); say('clerk', '謝謝惠顧！到窗邊的桌子慢慢刮喵。');
+    if (!cost) { sound.deny(); say('clerk', '錢不夠喵，先把票放回去吧。'); return; }
+    flash(-cost); sound.register(); say('clerk', '謝謝惠顧！去窗邊刮喵。');
   } else if (save.losers.length) {
     S.dropLosers(save, 'returned');
     sound.paper(); sound.meow();
-    say('clerk', save.money < MIN_PRICE ? '真是可惜……撿空罐回收可以換錢，再來試試喵。' : pick(SORRY), 4.5);
+    say('clerk', save.money < MIN_PRICE ? '可惜……撿空罐能換錢喵。' : pick(SORRY), 4.5);
   } else { sound.meow(true); save.stats.greeted++; world.clerk.cheer(1.5, 'beckon'); openTalk(pick(LINES)); }
 }
 
 // ---------- 聊天 ----------
-const DODGE = ['那、那是儲藏室喵！裡面只有紙箱，真的。', '聲音？那是……冰箱。對，很會歡呼的冰箱喵。', '沒什麼好看的啦！不信你去問小虎，牠……啊，還是別問了。', '黑巧睡覺會說夢話，你別當真喔。'];
+const DODGE = ['那是儲藏室喵！只有紙箱。', '聲音？是會歡呼的冰箱喵。', '沒什麼啦！別去問小虎喔。', '黑巧會說夢話，別當真喔。'];
 function openTalk(text: string) {
   speaker = null;
   const options: [text: string, act: () => void, secret?: boolean][] = [['今天手氣怎麼樣？', () => openTalk(pick(LINES))]];
-  if (save.secret.open) options.push(['後面今天有什麼好玩的？', () => openTalk('三桌 21 點都開著喵。賽狗場也開跑了，看狀態、看賠率，押你喜歡的那隻！')]);
+  if (save.secret.open) options.push(['後面有什麼好玩的？', () => openTalk('21 點和賽狗都開著喵！')]);
   else {
-    if (S.knowsSecret(save)) options.unshift(['我知道後面在玩什麼。', () => { unlockDoor(); openTalk('噓——小聲點！……好吧，看你是熟客。門開了，別跟別人說喵。'); }, true]);
+    if (S.knowsSecret(save)) options.unshift(['我知道後面在玩什麼。', () => { unlockDoor(); openTalk('噓！門開了，別說出去喵。'); }, true]);
     options.push(['那扇門後面是什麼？', () => { const n = S.askDoor(save); sound.crowd(); sync(); openTalk(DODGE[(n - 1) % DODGE.length]!); }]);
   }
   options.push(['沒事，我隨便看看', () => enterWalk()]);
@@ -395,8 +398,8 @@ function unlockDoor() {
 function maybeInvite() {
   if (place !== 'shop' || quick || blend > 0 || speaker || traveling || !S.invited(save)) return;
   unlockDoor(); sound.meow(true);
-  say('clerk', '這位貴客……要不要到後面坐坐？門幫你開好了喵。', 7);
-  toast('泡芙叫住你：櫃台旁邊的門開了！', true);
+  say('clerk', '貴客，要不要到後面坐坐？', 7);
+  toast('櫃台旁邊的門開了！', true);
 }
 
 // ---------- 門後的娛樂室 ----------
@@ -404,11 +407,11 @@ let traveling = false;
 function useDoor() {
   if (!save.secret.open) {
     sound.deny(); sound.crowd();
-    say('clerk', '欸欸欸，那裡非請勿入喵！', 3);
-    toast('門鎖著，後面好像有歡呼聲……');
+    say('clerk', '那裡非請勿入喵！', 3);
+    toast('門後好像有歡呼聲……');
     return;
   }
-  if (save.unpaid.length) { sound.deny(); toast('手上的票要先結帳，或放回架上喵！'); return; }
+  if (save.unpaid.length) { sound.deny(); toast('手上的票要先結帳喵！'); return; }
   travel('lounge');
 }
 function travel(to: Place) {
@@ -438,14 +441,19 @@ function buildLounge() {
   const l = (lounge = new Lounge(() => sound.paper()));
   const list: Interactable[] = [
     { object: l.exit, label: () => '回到店裡', action: () => travel('shop') },
-    { object: l.track, label: () => save.race.ticket ? '回賽狗場看比賽' : '進賽狗場', action: enterTrack },
+    { object: l.track, label: () => save.race.ticket ? '繼續看比賽' : '去看賽狗', action: enterTrack },
     ...l.tables.map((t, i): Interactable => ({
       object: t.group,
-      label: () => save.round?.table === i ? '繼續剛剛那一把' : `坐下玩 21 點（${money(TABLES[i]!.bets[0])} 起）`,
+      label: () => save.round?.table === i ? '繼續這一把' : `玩 21 點（${money(TABLES[i]!.bets[0])} 起）`,
       action: () => sitTable(i),
     })),
   ];
   for (const t of list) t.object.traverse((o) => owner.set(o, t));
+  loungeMarks = [
+    { at: v3(0.5, 1.1, 4.8), tap: () => travel('shop'), text: () => '回店裡' },
+    { at: v3(0, 1.3, -4.7), tap: enterTrack, text: () => '看賽狗' },
+    ...l.tables.map((t, i): Mark => ({ at: v3(t.group.position.x + 0.42, 1.0, 1.0), tap: () => sitTable(i), text: () => save.round?.table === i ? '繼續' : '21 點' })),
+  ];
 }
 
 // ---------- 21 點 ----------
@@ -455,8 +463,8 @@ const bets = TABLES.map((t) => t.bets[0] as number);
 let hand: Round | null = null;
 let handOpen = false;
 function sitTable(i: number) {
-  if (save.round && save.round.table !== i) { sound.deny(); toast(`先把${TABLES[save.round.table]!.dealer}那桌玩完喵！`); return; }
-  if (!save.round && save.money < TABLES[i]!.bets[0]) { sound.deny(); toast(`這桌最少要押 ${money(TABLES[i]!.bets[0])}，錢不夠喵`); return; }
+  if (save.round && save.round.table !== i) { sound.deny(); toast(`先把${TABLES[save.round.table]!.dealer}那桌玩完！`); return; }
+  if (!save.round && save.money < TABLES[i]!.bets[0]) { sound.deny(); toast(`這桌 ${money(TABLES[i]!.bets[0])} 起，錢不夠喵`); return; }
   lounge!.seat = i;
   lounge!.table.clear(); hand = null;
   setMode('table');
@@ -469,7 +477,7 @@ function showHand(r: Round) {
   renderTable();
   lounge!.table.show(r, () => { handOpen = true; if (r.result) finishHand(r); renderTable(); });
 }
-const RESULT = { blackjack: 'Blackjack！', win: '你贏了！', push: '平手，注金退回', lose: '莊家贏了', bust: '爆牌了！' };
+const RESULT = { blackjack: 'Blackjack！', win: '你贏了！', push: '平手', lose: '莊家贏了', bust: '爆牌了！' };
 function finishHand(r: Round) {
   heldBack = 0;
   const gain = r.payout - r.bet, dealer = lounge!.table.dealer;
@@ -483,8 +491,8 @@ function renderTable() {
   const info = TABLES[lounge!.seat]!, r = hand, playing = !!r && !r.result, waiting = !!r && !handOpen;
   const you = r ? handValue(r.player) : null, foe = r ? handValue(r.result && handOpen ? r.dealer : [r.dealer[0]!]) : null;
   const box = $('handInfo'); box.replaceChildren();
-  if (r && you && foe && !waiting) box.append('莊家', el('b', '', String(foe.total) + (r.result ? '' : '＋？')), '　你', el('b', '', (you.soft && you.total < 21 && !r.result ? `${you.total - 10}／` : '') + you.total), `　注金 ${money(r.bet)}`);
-  else box.append(waiting ? '發牌中…' : `荷官 ${info.dealer}：想押多少？`);
+  if (r && you && foe && !waiting) box.append('莊家', el('b', '', String(foe.total) + (r.result ? '' : '＋？')), '　你', el('b', '', (you.soft && you.total < 21 && !r.result ? `${you.total - 10}／` : '') + you.total), `　押 ${money(r.bet)}`);
+  else box.append(waiting ? '發牌中…' : `${info.dealer}：押多少？`);
   const out = $('handResult'), gain = r ? r.payout - r.bet : 0;
   out.textContent = r?.result && handOpen ? RESULT[r.result] + (gain ? ` ${gain > 0 ? '+' : '−'}${money(Math.abs(gain))}` : '') : '';
   out.className = gain > 0 ? 'win' : '';
@@ -532,7 +540,7 @@ let raceNo = 1;
 let raceDog = 0;
 let raceBet: number = RACE_BETS[0];
 function enterTrack() {
-  if (!save.race.ticket && save.money < RACE_BETS[0]) { sound.deny(); toast(`最少要押 ${money(RACE_BETS[0])}，錢不夠喵`); return; }
+  if (!save.race.ticket && save.money < RACE_BETS[0]) { sound.deny(); toast(`${money(RACE_BETS[0])} 起，錢不夠喵`); return; }
   travel('track');
 }
 function openRace() {
@@ -564,7 +572,7 @@ function renderRace() {
   $('raceResult').textContent = '';
   const odds = raceOdds(save.race);
   if (raceBet > save.money) raceBet = [...RACE_BETS].reverse().find((b) => b <= save.money) ?? RACE_BETS[0];
-  $('raceTitle').textContent = `挑一隻押第一名，押中拿回 ${money(Math.round(raceBet * odds[raceDog]!))}`;
+  $('raceTitle').textContent = `第 ${raceNo} 場　押中拿回 ${money(Math.round(raceBet * odds[raceDog]!))}`;
   $('dogList').replaceChildren(...DOGS.map((d, i) => {
     const b = el('button', 'dog') as HTMLButtonElement, shape = SHAPES[save.race.shapes[i]!]!;
     b.append(dogTag(i), el('span', '', d.kind), el('span', '', shape.name), el('span', 'odds', `${odds[i]!.toFixed(1)} 倍`));
@@ -578,7 +586,7 @@ function renderRace() {
     b.onclick = () => { raceBet = n; sound.coin(); renderRace(); };
     return b;
   }));
-  $('raceGoText').textContent = '下注開跑';
+  $('raceGoText').textContent = '開跑';
 }
 let liveKey = '';
 /** 比賽中的名次；有變才重畫 */
@@ -590,7 +598,7 @@ function renderLive() {
     liveKey = key;
     $('rank').replaceChildren(...order.map((i) => { const li = el('li', i === t.dog ? 'own' : ''); li.append(dogTag(i)); return li; }));
   }
-  const note = `你押 ${t.dog + 1} 號 ${DOGS[t.dog]!.name}　${ready ? '預備……' : track.left ? `剩 ${track.left} 公尺` : '衝線！'}`;
+  const note = ready ? '預備……' : track.left ? `剩 ${track.left} 公尺` : '衝線！';
   if ($('raceNote').textContent !== note) $('raceNote').textContent = note;
 }
 function startRace() {
@@ -619,15 +627,15 @@ function onRaceDone() {
   if (!r) return;
   raceView = 'result';
   const win = r.payout > 0, first = r.order[0]!;
-  $('raceTitle').textContent = `前三名：${r.order.slice(0, 3).map((i) => `${i + 1} 號${DOGS[i]!.name}`).join('、')}`;
-  $('raceResult').textContent = win ? `${DOGS[first]!.name}贏了！${r.odds.toFixed(1)} 倍，拿回 ${money(r.payout)}` : `你押的${DOGS[r.dog]!.name}跑第 ${r.order.indexOf(r.dog) + 1} 名 −${money(r.bet)}`;
+  $('raceTitle').textContent = `前三名　${r.order.slice(0, 3).map((i) => DOGS[i]!.name).join('、')}`;
+  $('raceResult').textContent = win ? `${DOGS[first]!.name}贏了！+${money(r.payout)}` : `${DOGS[r.dog]!.name}第 ${r.order.indexOf(r.dog) + 1} 名 −${money(r.bet)}`;
   $('raceResult').className = win ? 'win' : '';
   if (win) { flash(r.payout); sound.win(r.odds >= 8 ? 'big' : 'medium'); track!.celebrate(r.odds >= 8); } else sound.lose();
   sync(); renderRace();
 }
 function leaveRace(viaEsc = false) {
   if (traveling) return;
-  if (raceView === 'live') { toast('比賽還沒結束喵！可以按快轉'); return; }
+  if (raceView === 'live') { toast('比賽還沒結束喵！'); return; }
   enterWalk(viaEsc);
   travel('lounge');
 }
@@ -638,11 +646,11 @@ let rush: { sum: number; best: Ticket } | null = null;
 /** 這一輪對獎的累計金額 */
 let checkTotal = 0;
 function onScan(t: Ticket, i: number, n: number) {
-  $('checkTitle').textContent = `第 ${i + 1} / ${n} 張　${PRODUCTS[t.price]!.name} No.${String(t.serial).padStart(4, '0')}`;
+  $('checkTitle').textContent = `${PRODUCTS[t.price]!.name}（${i + 1} / ${n}）`;
   $('checkResult').textContent = checkTotal ? `目前累計 ${money(checkTotal)}` : '對獎中…'; $('checkResult').className = '';
   sound.paper();
-  if (n > 1 && i === n - 1) say('clerk', '最後這張……我看看喔……', 2);
-  else if (!i) say('clerk', n > 1 ? `${n} 張啊，我一張一張對喔！` : '我來幫你對獎，看看喔……', 2);
+  if (n > 1 && i === n - 1) say('clerk', '最後一張……', 2);
+  else if (!i) say('clerk', n > 1 ? `${n} 張啊，我慢慢對喔！` : '我來對對看……', 2);
 }
 function onCount(value: number, k: number) {
   $('checkResult').textContent = money(value);
@@ -679,7 +687,7 @@ function finishCheck() {
   rush = { sum: 0, best: save.toRedeem[0] ?? { prize: 0, price: 1 } as Ticket };
   prize.finishAll();
   if (rush.sum) { celebrate(rush.best, rush.sum); prize.burst(rush.best); }
-  toast(`全部兌完，拿到 ${money(checkTotal)}！`, true);
+  toast(`總共拿到 ${money(checkTotal)}！`, true);
   rush = null;
   say('clerk', pick(CONGRATS));
   enterWalk(true);
@@ -690,7 +698,7 @@ ray.far = REACH;
 function setHover(t: Interactable | null) {
   hovered = t;
   const text = t?.label() ?? '';
-  const p = $('prompt'), next = text && (touching ? text : `[E] ${text}`);
+  const p = $('prompt'), next = text && `[E] ${text}`;
   if (p.textContent !== next) p.textContent = next;
   $('cross').classList.toggle('on', !!text);
 }
@@ -726,7 +734,7 @@ function openTicket(t: Ticket) {
   scratchFinger = -1; pinch.clear();
   if (touching) {
     scratch.rest();
-    if (!hintedZoom) { hintedZoom = true; toast('兩指可以放大，或按「放大」跟著刮'); }
+    if (!hintedZoom) { hintedZoom = true; toast('兩指可以放大'); }
   }
   $('result').textContent = ''; $('result').className = '';
   updateScratchButtons();
@@ -734,7 +742,7 @@ function openTicket(t: Ticket) {
 function updateScratchButtons() {
   $('revealAll').hidden = $('zoom').hidden = scratch.finished;
   updateZoom();
-  $('leaveText').textContent = quick ? '換面額' : '離開座位';
+  $('leaveText').textContent = quick ? '換面額' : '離開';
   $('leave').hidden = !!quick && !scratch.finished;
   if (quick) {
     const price = scratch.ticket!.price, over = Q.quickOver(quick);
@@ -745,7 +753,7 @@ function updateScratchButtons() {
     return;
   }
   $('next').hidden = !scratch.finished || !save.toScratch.length;
-  $('next').textContent = `刮下一張（剩 ${save.toScratch.length} 張）`;
+  $('next').textContent = `下一張（剩 ${save.toScratch.length}）`;
   $('discard').hidden = !currentLoser();
 }
 function updateZoom() {
@@ -759,7 +767,7 @@ function discard() {
   if (!t) return;
   S.dropLosers(save, 'trashed', t);
   world.toss(scratch.takeSheet(), 1, () => sound.paper());
-  $('result').textContent = save.toScratch.length ? '丟掉了，換下一張！' : '丟掉了，下次會更好！';
+  $('result').textContent = save.toScratch.length ? '換下一張！' : '下次會更好！';
   sync(); updateScratchButtons();
 }
 function onScratched(t: Ticket) {
@@ -769,7 +777,7 @@ function onScratched(t: Ticket) {
   if (level === 'none') { r.textContent = '沒中，真可惜！'; r.className = ''; sound.lose(); }
   else {
     // 桌上只給提示；金額與慶祝留給櫃台對獎
-    r.textContent = '好像中了！拿去給泡芙對獎'; r.className = 'win';
+    r.textContent = '好像中了！找泡芙對獎'; r.className = 'win';
     sound.ding();
     if (level === 'big' || level === 'jackpot') { scratch.tremble(3); sound.heartbeat(); say('far', '泡芙：咦？', 3); }
   }
@@ -791,7 +799,7 @@ function showQuick() {
   Q.persistQuick(quick);
 }
 function enterQuick() {
-  if ((mode !== 'walk' && mode !== 'title') || place !== 'shop' || traveling) return;
+  if (!QUICK_MODE || (mode !== 'walk' && mode !== 'title') || place !== 'shop' || traveling) return;
   sound.unlock();
   quick = Q.loadQuick();
   shownMoney = quick.money;
@@ -869,10 +877,47 @@ function exitQuick(viaEsc = false) {
 // ---------- 觸控 ----------
 /** 目前用手指操作；接滑鼠的平板或觸控筆電會自動切換 */
 let touching = false;
+/** 開場的操作示意：做過一次就收起來 */
+const guided = { walk: false, look: false };
+function learned(k: 'walk' | 'look') {
+  if (guided[k]) return;
+  guided[k] = true;
+  $(k === 'walk' ? 'guideWalk' : 'guideLook').classList.add('done');
+}
+const marks = new Marks($('marks'));
+const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const spot = (o: THREE.Object3D, x = 0, y = 0, z = 0) => { world.scene.updateMatrixWorld(); return o.getWorldPosition(v3(0, 0, 0)).add(v3(x, y, z)); };
+const shopMarks: Mark[] = [
+  { at: v3(-0.36, 1.5, -2.6), left: true, tap: useCounter, text: () => save.toRedeem.length ? '對獎' : save.unpaid.length ? '結帳' : save.losers.length ? '退票' : '聊天' },
+  { at: spot(world.loaf.root, -0.28, 0.2, 0.1), left: true, tap: () => act(world.loaf.root), text: () => '摸摸' },
+  { at: spot(world.visitor.root, 0.4, 0.5, -0.15), left: true, tap: () => act(world.visitor.root), text: () => '聊天' },
+  { at: v3(2.72, 1.25, -3.75), tap: useDoor, text: () => save.secret.open ? '進去' : '看看' },
+  { at: spot(world.desk, 0, 0.95, 0), tap: () => act(world.desk), text: () => save.toScratch.length ? '刮票' : null },
+  { at: spot(world.bin, 0, 1.0, 0), tap: () => act(world.bin), text: () => save.cansInBag ? '回收' : null },
+  { at: spot(world.trash, 0, 0.75, 0), tap: () => act(world.trash), text: () => save.losers.length ? '丟票' : null },
+  { at: spot(world.clock, -0.3, -0.25, -0.05), tap: () => act(world.clock), text: () => save.settings.night ? '白天' : '夜晚' },
+  ...world.cans.map((c, i): Mark => ({ at: spot(c, 0, 0.2, 0), tap: () => act(c), text: () => save.cansOnFloor.includes(i) ? '撿' : null })),
+  // 每個票架一個，提示直接點想要的那張
+  ...PRICES.map((_, r): Mark => {
+    const mine = world.slots.slice(r * S.SLOTS_PER_RACK, (r + 1) * S.SLOTS_PER_RACK), mid = v3(0, 0, 0);
+    for (const m of mine) mid.addScaledVector(spot(m), 1 / mine.length);
+    mid.x -= Math.sign(mid.x) * 0.1; mid.y -= 0.22;
+    return { at: mid, text: () => save.unpaid.length ? null : '點票來拿' };
+  }),
+];
+let loungeMarks: Mark[] = [];
+const act = (o: THREE.Object3D) => owner.get(o)?.action();
 const touch = new TouchWalk($('stick'), {
-  move: (x, y) => player.stick.set(x, y),
-  look: (dx, dy) => player.look(dx * 2.6, dy * 2.6),
+  move: (x, y) => { player.stick.set(x, y); if (x || y) learned('walk'); },
+  look: (dx, dy) => { player.look(dx * 2.6, dy * 2.6); learned('look'); },
   tap: (x, y) => {
+    const m = marks.hit(x, y);
+    if (m) {
+      if (traveling) return;
+      if (!m.near) { toast('再走近一點'); return; }
+      m.mark.tap!(); sync();
+      return;
+    }
     // 手指沒有滑鼠準：沒點中時，往四周一點點的地方再找
     let hit = pick3d(toNdc(x, y), 9);
     for (let i = 0; !hit && i < 8; i++) hit = pick3d(toNdc(x + Math.cos(i * Math.PI / 4) * 18, y + Math.sin(i * Math.PI / 4) * 18), 9);
@@ -1161,7 +1206,9 @@ function frame(now?: number) {
   scratch.update(dt);
   prize.update(dt);
   updateSpeech();
-  if (mode === 'walk') updateHover();
+  if (mode === 'walk' && !touching) updateHover();
+  $('guide').hidden = mode !== 'walk' || guided.walk && guided.look;
+  if (touching && mode === 'walk' && !traveling && place !== 'track') marks.update(place === 'lounge' ? loungeMarks : shopMarks, camera); else marks.hide();
 
   const cash = purse();
   shownMoney += (cash - shownMoney) * Math.min(1, dt * 9);

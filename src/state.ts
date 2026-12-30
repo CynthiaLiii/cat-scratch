@@ -2,6 +2,8 @@
 import { createTicket, MIN_PRICE, type OddsMode, PRICES, type Ticket, topPrize } from './economy.ts';
 import * as B from './blackjack.ts';
 import * as R from './race.ts';
+import * as L from './slots.ts';
+import * as P from './pusher.ts';
 
 export const START_MONEY = 5_000;
 export const SLOTS_PER_RACK = 12;
@@ -15,6 +17,10 @@ export const IDLE_CANS = 2;
 export const CAN_REWARD = 25;
 /** 身上有這麼多錢，泡芙會主動邀你到門後 */
 export const VIP_MONEY = 20_000;
+/** 跟泡芙買娛樂室會員卡的價錢 */
+export const CARD_PRICE = 3_000;
+/** 追問那扇門幾次，泡芙才肯說出進去的辦法 */
+export const ASK_LIMIT = 4;
 /** 刮滿幾張算常客，泡芙會開門；刮到幾張先給提示 */
 export const REGULAR = 10;
 export const HINT_AT = 5;
@@ -34,6 +40,10 @@ export interface Stats {
   visits: number; hands: number; handWins: number; handStreak: number; bestHandStreak: number; blackjacks: number; maxBet: number;
   /** 賽狗：場數、押中次數、押中冷門狗的次數 */
   races: number; raceWins: number; upsets: number;
+  /** 拉霸：次數、中獎次數、最高倍數 */
+  spins: number; spinWins: number; spinBest: number;
+  /** 推幣機：投了幾枚、拿回多少錢、推下幾個招財幣和鯛魚燒 */
+  coins: number; coinWon: number; luckies: number; fishes: number; towers: number;
 }
 
 export interface SaveData {
@@ -60,6 +70,8 @@ export interface SaveData {
   round: B.Round | null;
   /** 這一場賽狗；ticket 有東西代表已下注、還沒看完 */
   race: R.Race;
+  /** 推幣機檯面上的金幣；第一次進娛樂室才擺好 */
+  pusher: P.Bed | null;
   /** 已達成、已領獎的成就編號 */
   achievements: string[];
   claimed: string[];
@@ -73,6 +85,8 @@ const newStats = (): Stats => ({
   trashed: 0, returned: 0, greeted: 0, chatted: 0, petted: 0,
   visits: 0, hands: 0, handWins: 0, handStreak: 0, bestHandStreak: 0, blackjacks: 0, maxBet: 0,
   races: 0, raceWins: 0, upsets: 0,
+  spins: 0, spinWins: 0, spinBest: 0,
+  coins: 0, coinWon: 0, luckies: 0, fishes: 0, towers: 0,
 });
 
 const newSecret = (): SaveData['secret'] => ({ open: false, asked: 0, loaf: false, tiger: false, hinted: false });
@@ -81,7 +95,7 @@ export function newSave(odds: OddsMode = 'fun'): SaveData {
   const s: SaveData = {
     version: 4, money: START_MONEY, nextSerial: 1, shelf: Array(SHELF_SLOTS).fill(null),
     unpaid: [], toScratch: [], toRedeem: [], losers: [], cansInBag: 0, cansOnFloor: [], shift: false, achievements: [], claimed: [],
-    secret: newSecret(), round: null, race: R.newRace(1),
+    secret: newSecret(), round: null, race: R.newRace(1), pusher: null,
     stats: newStats(),
     settings: { odds, volume: 0.6, sensitivity: 1, night: false, walk: 1 },
   };
@@ -242,6 +256,14 @@ export const knowsSecret = (s: SaveData) => s.secret.asked >= 2 && s.secret.loaf
 export const isRegular = (s: SaveData) => s.stats.scratched >= REGULAR;
 /** 泡芙會主動開門：刮滿張數的常客，或是現金夠多的貴客 */
 export const invited = (s: SaveData) => !s.secret.open && (isRegular(s) || s.money >= VIP_MONEY);
+/** 泡芙被問到鬆口了，之後才能跟牠買會員卡 */
+export const gaveIn = (s: SaveData) => s.secret.asked >= ASK_LIMIT;
+/** 買會員卡，門從此打開；還沒問出來、錢不夠或已經能進去時不扣錢，回傳 false */
+export function buyCard(s: SaveData): boolean {
+  if (s.secret.open || !gaveIn(s) || s.money < CARD_PRICE) return false;
+  s.money -= CARD_PRICE;
+  return (s.secret.open = true);
+}
 /** 該提示門後有聲音了；只提示一次 */
 export const hintDue = (s: SaveData) => !s.secret.open && !s.secret.hinted && s.stats.scratched >= HINT_AT;
 
@@ -296,6 +318,36 @@ export function finishRace(s: SaveData) {
   return { ...ticket, odds, payout };
 }
 
+// ---------- 拉霸 ----------
+/** 投錢、拉桿；結果和獎金當下就入帳，轉到一半關掉網頁也不會少 */
+export function pullLever(s: SaveData, bet: number, rng?: () => number): L.Spin | null {
+  if (!(L.SLOT_BETS as readonly number[]).includes(bet) || s.money < bet) return null;
+  const r = L.spin(bet, rng);
+  s.money += r.payout - bet;
+  s.stats.spins++;
+  if (r.mult) { s.stats.spinWins++; s.stats.spinBest = Math.max(s.stats.spinBest, r.mult); }
+  return r;
+}
+
+// ---------- 推幣機 ----------
+/** 付一枚的錢，從左（0）或右（1）的滑道投進去；錢不夠時回傳 false */
+export function insertCoin(s: SaveData, side: P.Side, rng?: () => number): boolean {
+  if (!s.pusher || s.money < P.COIN_PRICE) return false;
+  s.money -= P.COIN_PRICE;
+  s.stats.coins++;
+  P.drop(s.pusher, side, P.drawKind(rng), rng);
+  return true;
+}
+/** 推板前進一小步，掉到前面的立刻入帳 */
+export function runPusher(s: SaveData) {
+  const { won, lost, toppled, built } = P.step(s.pusher!), st = s.stats;
+  let gain = 0;
+  for (const c of won) { gain += P.KINDS[c.kind]!.worth; if (c.kind === 1) st.luckies++; if (c.kind === 2) st.fishes++; }
+  if (toppled) { gain += P.TOWER_COINS * P.KINDS[0].worth; st.towers++; }
+  s.money += gain; st.coinWon += gain;
+  return { won, lost, gain, toppled, built };
+}
+
 export function objective(s: SaveData): string {
   if (s.round) return '21 點還沒玩完';
   if (s.race.ticket) return '賽狗還沒看完';
@@ -333,7 +385,7 @@ export function upgrade(d: any): SaveData | null {
   }
   // 後來才加的設定，舊存檔沒有就用預設值
   if (d?.settings) d.settings.walk ??= 1;
-  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret = { ...newSecret(), ...d.secret }; d.round ??= null; d.race ??= R.newRace(1); d.shift ??= isBroke(d) && isWorking(d); }
+  if (d?.version === 4) { d.stats = { ...newStats(), ...d.stats }; d.secret = { ...newSecret(), ...d.secret }; d.round ??= null; d.race ??= R.newRace(1); if (d.pusher?.meter == null) d.pusher = null; d.shift ??= isBroke(d) && isWorking(d); }
   return d?.version === 4 && Array.isArray(d.shelf) && d.shelf.length === SHELF_SLOTS ? d : null;
 }
 

@@ -78,6 +78,23 @@ test('祕密的門：現金到 20,000 會受邀，開過就不再關', () => {
   assert.equal(S.invited(s), false);
   assert.ok(s.secret.open);
 });
+test('祕密的門：追問 4 次泡芙才肯賣會員卡，3,000 元一張，不會重複扣錢', () => {
+  const s = S.newSave();
+  for (let i = 0; i < 3; i++) S.askDoor(s);
+  assert.deepEqual([S.gaveIn(s), S.buyCard(s), s.money], [false, false, S.START_MONEY], '還沒問出來不能買');
+  S.askDoor(s);
+  assert.ok(S.gaveIn(s));
+  s.money = 2_999;
+  assert.equal(S.buyCard(s), false);
+  assert.deepEqual([s.money, s.secret.open], [2_999, false], '錢不夠不扣錢');
+  s.money = 3_000;
+  assert.ok(S.buyCard(s));
+  assert.deepEqual([s.money, s.secret.open], [0, true]);
+  s.money = 5_000;
+  assert.equal(S.buyCard(s), false);
+  assert.equal(s.money, 5_000);
+  assert.ok(S.upgrade(JSON.parse(JSON.stringify(s)))!.secret.open, '會員資格跟著存檔');
+});
 test('祕密的門：刮到第 5 張提示一次，刮滿 10 張泡芙就開門', () => {
   const s = S.newSave();
   s.stats.scratched = 4;

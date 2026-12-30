@@ -1,4 +1,4 @@
-/** 門後的娛樂室：三桌 21 點，和通往賽狗場的入口。獨立的場景，第一次進門才建立。 */
+/** 門後的娛樂室：三桌 21 點、拉霸機、推幣機，和通往賽狗場的入口。獨立的場景，第一次進門才建立。 */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TABLES, type Card, type Round } from './blackjack.ts';
@@ -6,6 +6,8 @@ import { drawCatFace, SittingCat } from './cat.ts';
 import { GUESTS } from './guests.ts';
 import { tintSprites } from './crayon.ts';
 import { money } from './economy.ts';
+import { PusherMachine } from './pusherMachine.ts';
+import { SlotMachine } from './slotMachine.ts';
 import * as T from './textures.ts';
 import type { Block } from './world.ts';
 
@@ -166,6 +168,8 @@ export class Lounge {
   readonly tables: Table[];
   readonly exit = new THREE.Group();
   readonly track = new THREE.Group();
+  readonly slot: SlotMachine;
+  readonly pusher = new PusherMachine();
   /** 坐在兩邊沙發上的客人 */
   readonly nian = new SittingCat(GUESTS.nian.coat);
   readonly chestnut = new SittingCat(GUESTS.chestnut.coat);
@@ -175,7 +179,7 @@ export class Lounge {
   private time = 0;
   private wood = T.woodTexture();
 
-  constructor(onDeal: () => void) {
+  constructor(onDeal: () => void, onReel: (i: number) => void) {
     const { x: X, z: Z, h: H } = LOUNGE, s = this.scene;
     s.background = new THREE.Color('#1c1218');
     const dark = std('#5b3226', this.wood), mid = std('#7d4a33', this.wood), beam = std('#4b2a22', this.wood), gold = std('#e0a840', undefined, { metalness: 0.45, roughness: 0.4 });
@@ -226,6 +230,15 @@ export class Lounge {
       if (i === 0 || i === 3) { const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, 0.8, 0.85), new THREE.Vector3(x + 0.6, 0.5, 0.85), new THREE.Vector3(x + 1.2, 0.8, 0.85)), 14, 0.022, 8), std('#b9364a')); rope.castShadow = true; k.add(rope); }
     }
     this.blocks.push({ x0: -3, x1: 3, z0: -Z, z1: -Z + 1.1 });
+
+    // 拉霸機：賽狗場入口右邊
+    this.slot = new SlotMachine(onReel);
+    this.slot.group.position.set(4.2, 0, -Z + 0.42); s.add(this.slot.group);
+    this.blocks.push({ x0: 3.48, x1: 5.0, z0: -Z, z1: -Z + 1 });
+
+    // 推幣機：賽狗場入口左邊
+    this.pusher.group.position.set(-4.2, 0, -Z + 0.55); s.add(this.pusher.group);
+    this.blocks.push({ x0: -4.95, x1: -3.45, z0: -Z, z1: -Z + 1.25 });
 
     // 回店裡的門
     const e = this.exit; e.position.set(0, 0, Z - 0.09); e.rotation.y = Math.PI; s.add(e);
@@ -281,6 +294,7 @@ export class Lounge {
     this.time += dt;
     tintSprites(new THREE.Color('#f6dfc4'));
     for (const t of this.tables) t.update(dt, eye);
+    this.slot.update(dt, eye); this.pusher.update(dt);
     this.nian.update(dt, eye); this.chestnut.update(dt, eye);
     const on = Math.floor(this.time * 1.6) % 2;
     this.bulbs.forEach((m, i) => m.color.set(i === on ? '#ffe08a' : '#a8662a'));

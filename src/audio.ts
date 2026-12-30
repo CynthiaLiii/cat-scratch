@@ -76,6 +76,11 @@ export class Sound {
   /** 起跑的哨聲與開閘 */
   whistle() { this.tone(2100, 0, 0.32, 0.1, 'square', 2300); this.puff(0.26, 0.12, 0.45, 900); }
   gallop() { this.puff(0, 0.06, 0.13, 320); this.puff(0.07, 0.05, 0.08, 420); }
+  /** 拉霸的拉桿與轉輪停下 */
+  lever() { this.tone(260, 0, 0.16, 0.08, 'sawtooth', 120); this.puff(0.16, 0.1, 0.4, 900); for (let i = 0; i < 9; i++) this.tone(560 + (i % 3) * 90, 0.24 + i * 0.075, 0.04, 0.035, 'square'); }
+  reel(i: number) { this.puff(0, 0.07, i < 0 ? 0.2 : 0.45, 700); this.tone(392 + i * 98, 0, 0.14, 0.12); }
+  /** 推幣機：投幣、金幣落在檯面上 */
+  insert() { this.tone(980, 0, 0.05, 0.08, 'square', 700); this.tone(2300, 0.42, 0.12, 0.07); this.tone(3100, 0.45, 0.16, 0.05); }
   door() { this.tone(210, 0, 0.35, 0.05, 'sawtooth', 150); this.puff(0.28, 0.14, 0.4, 500); }
   lose() { this.tone(392, 0, 0.18, 0.14); this.tone(330, 0.16, 0.3, 0.14); }
   win(level: 'small' | 'medium' | 'big' | 'jackpot') {
